@@ -25,4 +25,12 @@ public class TopicConfig {
                 .replicas(1)
                 .build();
     }
+
+    @Bean
+    public NewTopic topicoAlertas(@Value("${btc.topicos.alertas}") String nome) {
+        return TopicBuilder.name(nome)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
 }

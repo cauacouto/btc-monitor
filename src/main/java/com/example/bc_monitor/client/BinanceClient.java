@@ -1,7 +1,9 @@
 package com.example.bc_monitor.client;
 
+import com.example.bc_monitor.dto.BinanceKline;
 import com.example.bc_monitor.dto.BinanceTicker24h;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -44,5 +46,18 @@ public class BinanceClient {
                 .body(BinanceTicker24h[].class);
 
         return tickers == null ? List.of() : List.of(tickers);
+    }
+
+    /**
+     * Candles de um símbolo, do mais antigo para o mais novo. O último costuma estar
+     * em aberto (fechadoEm no futuro): quem chama decide se usa ou não.
+     */
+    public List<BinanceKline> buscarKlines(String simbolo, String intervalo, int limite) {
+        List<List<Object>> linhas = restClient.get()
+                .uri("/api/v3/klines?symbol={simbolo}&interval={intervalo}&limit={limite}", simbolo, intervalo, limite)
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<List<Object>>>() { });
+
+        return linhas == null ? List.of() : linhas.stream().map(BinanceKline::deLinha).toList();
     }
 }

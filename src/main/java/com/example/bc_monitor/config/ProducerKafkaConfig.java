@@ -1,5 +1,6 @@
 package com.example.bc_monitor.config;
 
+import com.example.bc_monitor.dto.MovimentoRelevante;
 import com.example.bc_monitor.dto.PrecoColetado;
 import com.example.bc_monitor.dto.VariacaoCalculada;
 import org.apache.kafka.clients.producer.ProducerConfig;
@@ -38,6 +39,17 @@ public class ProducerKafkaConfig {
     public KafkaTemplate<String, VariacaoCalculada> kafkaTemplateVariacao(
             ProducerFactory<String, VariacaoCalculada> producerFactoryVariacao) {
         return new KafkaTemplate<>(producerFactoryVariacao);
+    }
+
+    @Bean
+    public ProducerFactory<String, MovimentoRelevante> producerFactoryAlerta(@Value("${spring.kafka.bootstrap-servers}") String bootstrapAddress) {
+        return new DefaultKafkaProducerFactory<>(configsComuns(bootstrapAddress));
+    }
+
+    @Bean
+    public KafkaTemplate<String, MovimentoRelevante> kafkaTemplateAlerta(
+            ProducerFactory<String, MovimentoRelevante> producerFactoryAlerta) {
+        return new KafkaTemplate<>(producerFactoryAlerta);
     }
 
     private Map<String, Object> configsComuns(String bootstrapAddress) {
