@@ -1,0 +1,123 @@
+package com.example.bc_monitor.client;
+
+import com.example.bc_monitor.config.TelegramProperties;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+
+import java.time.Duration;
+import java.util.Map;
+
+/**
+ * Envia mensagens pelo Bot API ({@code sendMessage}) em HTML.
+ * O token vai na URL, e as exceções do RestClient citam a URL: por isso toda falha é
+ * relançada com o token mascarado, para nunca aparecer em log.
+ */
+@Component
+@Slf4j
+public class TelegramClient {
+
+    /** Limite do Telegram para o texto de uma mensagem. */
+    public static final int LIMITE_CARACTERES = 4096;
+
+    private final RestClient restClient;
+    private final TelegramProperties props;
+
+    public TelegramClient(RestClient.Builder builder, TelegramProperties props) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(5));
+        factory.setReadTimeout(Duration.ofSeconds(10));
+
+        this.props = props;
+        this.restClient = builder
+                .baseUrl(props.baseUrl())
+                .requestFactory(factory)
+                .build();
+    }
+
+    public boolean ativo() {
+        return props.ativo();
+    }
+
+    /**
+     * Manda {@code html} para o chat configurado. O texto já deve vir com o conteúdo variável
+     * escapado ({@link #escaparHtml}).
+     *
+     * @throws TelegramRecusouException o Telegram recusou de vez (4xx exceto 429): não adianta repetir
+     * @throws TelegramIndisponivelException rede, timeout, 429 ou 5xx: vale tentar de novo
+     */
+    public void enviar(String html) {
+        if (!props.ativo()) {
+            throw new IllegalStateException("Telegram desligado ou sem TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID");
+        }
+        Map<String, Object> corpo = Map.of(
+                "chat_id", props.chatId(),
+                "text", limitar(html),
+                "parse_mode", "HTML",
+                "link_preview_options", Map.of("is_disabled", true)
+        );
+        try {
+            restClient.post()
+                    .uri("/bot{token}/sendMessage", props.botToken())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(corpo)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientResponseException e) {
+            String detalhe = mascarar("HTTP " + e.getStatusCode().value() + ": " + e.getResponseBodyAsString());
+            if (e.getStatusCode().is4xxClientError() && e.getStatusCode().value() != 429) {
+                throw new TelegramRecusouException(detalhe);
+            }
+            throw new TelegramIndisponivelException(detalhe);
+        } catch (RestClientException e) {
+            throw new TelegramIndisponivelException(mascarar(e.getMessage()));
+        }
+    }
+
+    /** Escapa o que o parse_mode HTML do Telegram exige: {@code & < >}. */
+    public static String escaparHtml(String texto) {
+        return texto.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /** Corta no limite do Telegram, sem deixar uma entidade HTML ({@code &amp;}) pela metade. */
+    static String limitar(String texto) {
+        if (texto.length() <= LIMITE_CARACTERES) {
+            return texto;
+        }
+        String cortado = texto.substring(0, LIMITE_CARACTERES - 1);
+        int ultimoE = cortado.lastIndexOf('&');
+        if (ultimoE >= 0 && cortado.indexOf(';', ultimoE) < 0) {
+            cortado = cortado.substring(0, ultimoE);
+        }
+        return cortado + "…";
+    }
+
+    private String mascarar(String mensagem) {
+        if (mensagem == null) {
+            return "sem detalhe";
+        }
+        // na URL o token aparece codificado (":" vira "%3A"): mascara o trecho /bot.../ inteiro,
+        // e o token cru onde mais ele aparecer
+        String mascarada = mensagem.replaceAll("/bot[^/\\s\"]+", "/bot***");
+        String token = props.botToken();
+        return token == null || token.isBlank() ? mascarada : mascarada.replace(token, "***");
+    }
+
+    /** Falha definitiva: token inválido, chat inexistente, bot bloqueado, HTML malformado. */
+    public static class TelegramRecusouException extends RuntimeException {
+        public TelegramRecusouException(String mensagem) {
+            super("Telegram recusou a mensagem: " + mensagem);
+        }
+    }
+
+    /** Falha temporária: rede, timeout, limite de envio (429) ou erro do Telegram (5xx). */
+    public static class TelegramIndisponivelException extends RuntimeException {
+        public TelegramIndisponivelException(String mensagem) {
+            super("Telegram indisponível: " + mensagem);
+        }
+    }
+}
