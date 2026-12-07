@@ -4,6 +4,7 @@ import com.example.bc_monitor.config.TelegramProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.BufferingClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
@@ -35,12 +36,15 @@ public class TelegramClient {
     public TelegramClient(RestClient.Builder builder, TelegramProperties props) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
-        factory.setReadTimeout(Duration.ofSeconds(10));
+        // foto: o Telegram processa a imagem antes de responder
+        factory.setReadTimeout(Duration.ofSeconds(30));
 
         this.props = props;
         this.restClient = builder
                 .baseUrl(props.baseUrl())
-                .requestFactory(factory)
+                // corpo em memória e Content-Length declarado: o upload em chunked da foto
+                // com legenda longa tinha a conexão resetada pelo Telegram
+                .requestFactory(new BufferingClientHttpRequestFactory(factory))
                 .build();
     }
 
@@ -114,6 +118,15 @@ public class TelegramClient {
         } catch (RestClientException e) {
             throw new TelegramIndisponivelException(mascarar(e.getMessage()));
         }
+    }
+
+    /**
+     * Tamanho que o Telegram conta nos limites: o texto depois de tirar as tags e
+     * desfazer as entidades ({@code <b>x</b>} conta 1, {@code &amp;} conta 1).
+     */
+    public static int tamanhoVisivel(String html) {
+        String semTags = html.replaceAll("<[^>]+>", "");
+        return semTags.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").length();
     }
 
     /** Escapa o que o parse_mode HTML do Telegram exige: {@code & < >}. */

@@ -22,6 +22,7 @@ public final class MensagemResumo {
 
     /** Texto da IA maior que isso é cortado na última frase completa. */
     static final int LIMITE_ANALISE = 1800;
+    // a análise normal (~100 palavras) cabe com o resto na legenda da imagem (1024)
     private static final int MAXIMO_ALERTAS_LISTADOS = 10;
 
     private static final DateTimeFormatter DATA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -31,7 +32,7 @@ public final class MensagemResumo {
 
     static final String SISTEMA = """
             Você é um analista que escreve o resumo diário de um bot de Telegram sobre criptomoedas.
-            Escreva em português do Brasil, em um ou dois parágrafos curtos, com no máximo 150 palavras.
+            Escreva em português do Brasil, em um parágrafo curto, com no máximo 100 palavras.
             Regras obrigatórias:
             - Use somente os dados do JSON recebido. Não invente números, notícias, eventos, causas ou indicadores.
             - Não faça previsões e não recomende comprar, vender ou manter.

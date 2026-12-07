@@ -16,6 +16,11 @@ class TelegramClientTest {
     }
 
     @Test
+    void tamanhoVisivelIgnoraTagsEContaEntidadeComoUmCaractere() {
+        assertThat(TelegramClient.tamanhoVisivel("<b>BTC</b> &amp; <i>ETH</i> &lt;3")).isEqualTo("BTC & ETH <3".length());
+    }
+
+    @Test
     void textoNoLimiteNaoECortado() {
         String texto = "x".repeat(TelegramClient.LIMITE_CARACTERES);
         assertThat(TelegramClient.limitar(texto)).isEqualTo(texto);

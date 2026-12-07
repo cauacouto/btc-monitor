@@ -92,9 +92,7 @@ public class ResumoDiarioService {
         Optional<RespostaIA> ia = roteadorIA.gerar(MensagemResumo.SISTEMA, MensagemResumo.dadosParaIa(dia, moedas, alertas));
         String analise = ia.map(RespostaIA::texto).orElse(null);
 
-        boolean imagemEnviada = enviarImagem(dia, moedas, alertas.size());
-        String texto = MensagemResumo.mensagem(dia, moedas, alertas, analise, !imagemEnviada);
-        telegram.enviar(texto);
+        String texto = enviar(dia, moedas, alertas, analise);
 
         Instant agora = clock.instant();
         ResumoDiario resumo = new ResumoDiario(dia,
@@ -109,23 +107,39 @@ public class ResumoDiarioService {
     }
 
     /**
-     * Desenha e envia a imagem. Falha ao desenhar ou recusa do Telegram → false, e os números
-     * vão no texto. Telegram fora do ar propaga: o resumo inteiro tenta de novo depois.
+     * Imagem com o resumo inteiro na legenda, numa mensagem só. Se o texto passar do limite de
+     * legenda, a imagem vai com legenda curta e o texto logo depois. Falha ao desenhar ou recusa
+     * da imagem → só texto, com os números. Telegram fora do ar propaga: tenta de novo depois.
+     *
+     * @return o texto que foi enviado, para gravar
      */
-    private boolean enviarImagem(LocalDate dia, List<ResumoMoeda> moedas, int alertas) {
-        byte[] png;
+    private String enviar(LocalDate dia, List<ResumoMoeda> moedas, List<Alerta> alertas, String analise) {
+        byte[] png = desenhar(dia, moedas, alertas.size());
+        if (png != null) {
+            String texto = MensagemResumo.mensagem(dia, moedas, alertas, analise, false);
+            try {
+                if (TelegramClient.tamanhoVisivel(texto) <= TelegramClient.LIMITE_LEGENDA) {
+                    telegram.enviarFoto(png, texto);
+                } else {
+                    telegram.enviarFoto(png, MensagemResumo.legendaImagem(dia));
+                    telegram.enviar(texto);
+                }
+                return texto;
+            } catch (TelegramRecusouException e) {
+                log.warn("Telegram recusou a imagem do resumo, vai só texto: {}", e.getMessage());
+            }
+        }
+        String soTexto = MensagemResumo.mensagem(dia, moedas, alertas, analise, true);
+        telegram.enviar(soTexto);
+        return soTexto;
+    }
+
+    private static byte[] desenhar(LocalDate dia, List<ResumoMoeda> moedas, int alertas) {
         try {
-            png = GraficoResumo.desenhar(dia, moedas, alertas);
+            return GraficoResumo.desenhar(dia, moedas, alertas);
         } catch (RuntimeException | LinkageError e) {
             log.warn("não consegui desenhar a imagem do resumo, vai só texto: {}", e.toString());
-            return false;
-        }
-        try {
-            telegram.enviarFoto(png, MensagemResumo.legendaImagem(dia));
-            return true;
-        } catch (TelegramRecusouException e) {
-            log.warn("Telegram recusou a imagem do resumo, vai só texto: {}", e.getMessage());
-            return false;
+            return null;
         }
     }
 

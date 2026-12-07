@@ -107,8 +107,11 @@ class ResumoDiarioServiceTest {
 
         assertThat(service().gerar(DIA)).isTrue();
 
-        verify(telegram).enviarFoto(any(byte[].class), anyString());
-        assertThat(textoEnviado())
+        // cabe na legenda: imagem e resumo numa mensagem só
+        ArgumentCaptor<String> legenda = ArgumentCaptor.forClass(String.class);
+        verify(telegram).enviarFoto(any(byte[].class), legenda.capture());
+        verify(telegram, never()).enviar(anyString());
+        assertThat(legenda.getValue())
                 .contains("Resumo do dia 07/12/2026", "O BTC subiu 2,00% no dia.", "Alertas do dia", "📈 SOL +2,86% em 60 min, às 14:00")
                 .contains("gerado por IA")
                 .doesNotContain("🟢");
@@ -116,6 +119,18 @@ class ResumoDiarioServiceTest {
         assertThat(resumo.getData()).isEqualTo(DIA);
         assertThat(resumo.getProvedor()).isEqualTo("groq");
         assertThat(resumo.getEnviadoEm()).isNotNull();
+    }
+
+    @Test
+    void textoMaiorQueALegendaVaiEmSeguidaDaImagem() {
+        binanceComDados();
+        String longa = "O mercado andou de lado durante todo o dia. ".repeat(30);
+        when(roteador.gerar(anyString(), anyString())).thenReturn(Optional.of(new RespostaIA("groq", "m", longa)));
+
+        assertThat(service().gerar(DIA)).isTrue();
+
+        verify(telegram).enviarFoto(any(byte[].class), eq(MensagemResumo.legendaImagem(DIA)));
+        assertThat(textoEnviado()).contains("O mercado andou de lado").doesNotContain("🟢");
     }
 
     @Test
@@ -139,7 +154,9 @@ class ResumoDiarioServiceTest {
 
         assertThat(service().gerar(DIA)).isTrue();
 
-        assertThat(textoEnviado()).contains("Análise automática indisponível hoje.").doesNotContain("gerado por IA");
+        ArgumentCaptor<String> legenda = ArgumentCaptor.forClass(String.class);
+        verify(telegram).enviarFoto(any(byte[].class), legenda.capture());
+        assertThat(legenda.getValue()).contains("Análise automática indisponível hoje.").doesNotContain("gerado por IA");
         assertThat(resumoGravado().getProvedor()).isNull();
     }
 
@@ -158,7 +175,7 @@ class ResumoDiarioServiceTest {
     void telegramForaDoArNaoGravaParaTentarDeNovo() {
         binanceComDados();
         when(roteador.gerar(anyString(), anyString())).thenReturn(Optional.empty());
-        doThrow(new TelegramIndisponivelException("HTTP 502")).when(telegram).enviar(anyString());
+        doThrow(new TelegramIndisponivelException("HTTP 502")).when(telegram).enviarFoto(any(), anyString());
 
         assertThatThrownBy(() -> service().gerar(DIA)).isInstanceOf(TelegramIndisponivelException.class);
 
