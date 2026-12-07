@@ -58,7 +58,7 @@ flowchart LR
 | Fonte de dados | Binance REST pública (`/api/v3/ticker/24hr`) |
 | Cliente HTTP | `RestClient` com `SimpleClientHttpRequestFactory` |
 | Serialização | JSON com `JacksonJsonSerializer` / `JacksonJsonDeserializer` |
-| Banco | PostgreSQL (persistência na fase 5) |
+| Banco | PostgreSQL 17 com migrations no Flyway (`src/main/resources/db/migration`) |
 | Build | Maven (wrapper incluso) |
 | Qualidade | GitHub Actions + Checkstyle |
 
@@ -125,22 +125,26 @@ O limiar padrão é **0,01%** (`btc.analise.limiar-estavel`). Ele evita que osci
 ### Pré-requisitos
 - JDK 21
 - Docker com Docker Compose
-- PostgreSQL rodando localmente
 
-### 1. Subir Kafka e Kafka UI
+### 1. Subir Kafka, Kafka UI e PostgreSQL
 ```bash
 docker compose up -d
 ```
 - Kafka: `localhost:9092`
 - Kafka UI: http://localhost:8081
+- PostgreSQL: `localhost:5432`, banco `btc_monitor` (usuário e senha `postgres`)
+
+O Flyway cria as tabelas na primeira subida da aplicação.
 
 ### 2. Variáveis de ambiente
-| Variável | Exemplo |
+Os padrões já batem com o `docker-compose.yml`: em desenvolvimento não precisa exportar nada.
+
+| Variável | Padrão |
 |---|---|
 | `KAFKA_HOST` | `localhost:9092` |
 | `DB_URL` | `jdbc:postgresql://localhost:5432/btc_monitor` |
 | `DB_USER` | `postgres` |
-| `DB_PASSWORD` | `sua-senha` |
+| `DB_PASSWORD` | `postgres` |
 
 ### 3. Executar
 ```bash
