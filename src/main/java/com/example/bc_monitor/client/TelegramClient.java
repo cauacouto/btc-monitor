@@ -2,9 +2,12 @@ package com.example.bc_monitor.client;
 
 import com.example.bc_monitor.config.TelegramProperties;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -23,6 +26,8 @@ public class TelegramClient {
 
     /** Limite do Telegram para o texto de uma mensagem. */
     public static final int LIMITE_CARACTERES = 4096;
+    /** Limite do Telegram para a legenda de uma foto. */
+    public static final int LIMITE_LEGENDA = 1024;
 
     private final RestClient restClient;
     private final TelegramProperties props;
@@ -51,22 +56,55 @@ public class TelegramClient {
      * @throws TelegramIndisponivelException rede, timeout, 429 ou 5xx: vale tentar de novo
      */
     public void enviar(String html) {
-        if (!props.ativo()) {
-            throw new IllegalStateException("Telegram desligado ou sem TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID");
-        }
+        exigirAtivo();
         Map<String, Object> corpo = Map.of(
                 "chat_id", props.chatId(),
                 "text", limitar(html),
                 "parse_mode", "HTML",
                 "link_preview_options", Map.of("is_disabled", true)
         );
+        executar(() -> restClient.post()
+                .uri("/bot{token}/sendMessage", props.botToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(corpo)
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    /**
+     * Manda uma imagem PNG com legenda curta (HTML, até {@value #LIMITE_LEGENDA} caracteres).
+     * Mesmas exceções de {@link #enviar}.
+     */
+    public void enviarFoto(byte[] png, String legendaHtml) {
+        exigirAtivo();
+        MultiValueMap<String, Object> partes = new LinkedMultiValueMap<>();
+        partes.add("chat_id", props.chatId());
+        partes.add("caption", limitar(legendaHtml, LIMITE_LEGENDA));
+        partes.add("parse_mode", "HTML");
+        partes.add("photo", new ByteArrayResource(png) {
+            @Override
+            public String getFilename() {
+                return "resumo.png";
+            }
+        });
+        executar(() -> restClient.post()
+                .uri("/bot{token}/sendPhoto", props.botToken())
+                .contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(partes)
+                .retrieve()
+                .toBodilessEntity());
+    }
+
+    private void exigirAtivo() {
+        if (!props.ativo()) {
+            throw new IllegalStateException("Telegram desligado ou sem TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID");
+        }
+    }
+
+    /** Traduz as falhas do RestClient, sempre sem o token e sem a exceção original (que cita a URL). */
+    private void executar(Runnable chamada) {
         try {
-            restClient.post()
-                    .uri("/bot{token}/sendMessage", props.botToken())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(corpo)
-                    .retrieve()
-                    .toBodilessEntity();
+            chamada.run();
         } catch (RestClientResponseException e) {
             String detalhe = mascarar("HTTP " + e.getStatusCode().value() + ": " + e.getResponseBodyAsString());
             if (e.getStatusCode().is4xxClientError() && e.getStatusCode().value() != 429) {
@@ -85,10 +123,14 @@ public class TelegramClient {
 
     /** Corta no limite do Telegram, sem deixar uma entidade HTML ({@code &amp;}) pela metade. */
     static String limitar(String texto) {
-        if (texto.length() <= LIMITE_CARACTERES) {
+        return limitar(texto, LIMITE_CARACTERES);
+    }
+
+    static String limitar(String texto, int limite) {
+        if (texto.length() <= limite) {
             return texto;
         }
-        String cortado = texto.substring(0, LIMITE_CARACTERES - 1);
+        String cortado = texto.substring(0, limite - 1);
         int ultimoE = cortado.lastIndexOf('&');
         if (ultimoE >= 0 && cortado.indexOf(';', ultimoE) < 0) {
             cortado = cortado.substring(0, ultimoE);
