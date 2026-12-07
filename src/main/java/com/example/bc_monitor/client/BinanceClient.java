@@ -7,18 +7,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.stream.Collectors;
 
 @Component
-
 public class BinanceClient {
 
-
- private final  RestClient restClient;
-
+    private final RestClient restClient;
 
     public BinanceClient(RestClient.Builder builder,
-                         @Value("${binance.base-url}") String baseUrl){
-
+                         @Value("${binance.base-url}") String baseUrl) {
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
@@ -30,14 +28,21 @@ public class BinanceClient {
                 .build();
     }
 
-    public BinanceTicker24h buscarTicker(String simbolo){
-        return restClient.get()
-                .uri("/api/v3/ticker/24hr?symbol={simbolo}",simbolo)
+    /**
+     * Busca o ticker 24 h de vários símbolos numa chamada só.
+     * A Binance espera {@code symbols=["BTCUSDT","ETHUSDT"]}; o RestClient codifica os colchetes e aspas.
+     * Um símbolo inexistente faz a Binance recusar a chamada inteira (HTTP 400).
+     */
+    public List<BinanceTicker24h> buscarTickers(List<String> simbolos) {
+        String parametro = simbolos.stream()
+                .map(simbolo -> "\"" + simbolo + "\"")
+                .collect(Collectors.joining(",", "[", "]"));
+
+        BinanceTicker24h[] tickers = restClient.get()
+                .uri("/api/v3/ticker/24hr?symbols={simbolos}", parametro)
                 .retrieve()
-                .body(BinanceTicker24h.class);
+                .body(BinanceTicker24h[].class);
+
+        return tickers == null ? List.of() : List.of(tickers);
     }
-
-
-
-
 }

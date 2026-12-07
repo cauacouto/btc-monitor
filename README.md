@@ -35,7 +35,7 @@ A cada 30 segundos a aplicação consulta o preço do BTC na Binance e publica a
 
 ```mermaid
 flowchart LR
-    B["Binance API<br/>ticker 24h"] -->|"REST a cada 30 s"| S["ColetaScheduler<br/>+ BtcService"]
+    B["Binance API<br/>ticker 24h"] -->|"REST a cada 30 s"| S["Scheduler<br/>+ ColetaService"]
     S -->|"PrecoColetado<br/>chave = símbolo"| T1[("btc.precos")]
     T1 --> A["AnalisadorVariacao<br/>KafkaListener"]
     A -->|"VariacaoCalculada<br/>chave = símbolo"| T2[("btc.variacoes")]
@@ -43,7 +43,7 @@ flowchart LR
     DB -.-> API["API REST"]
 ```
 
-1. **Coleta**: um `@Scheduled` com `fixedDelay` chama o `BtcService`, que busca o ticker na Binance pelo `BinanceClient` (`RestClient` com timeouts), converte para `PrecoColetado` e publica em `btc.precos`.
+1. **Coleta**: um `@Scheduled` com `fixedDelay` chama o `ColetaService`, que busca numa chamada só o ticker de todas as moedas configuradas na Binance pelo `BinanceClient` (`RestClient` com timeouts), converte para `PrecoColetado` e publica em `btc.precos`.
 2. **Análise**: o `AnalisadorVariacao` consome `btc.precos`, guarda o último preço de cada símbolo, calcula a variação percentual entre leituras e classifica o movimento.
 3. **Resultado**: a `VariacaoCalculada` é publicada em `btc.variacoes`, pronta para ser gravada no banco e exposta por API.
 
@@ -158,7 +158,7 @@ variação BTCUSDT CAIU publicada na partição 2 offset 1
 
 | Propriedade | Padrão | Descrição |
 |---|---|---|
-| `btc.coleta.simbolo` | `BTCUSDT` | par consultado na Binance |
+| `btc.coleta.simbolos` | `BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT` | pares consultados na Binance (uma chamada para todos) |
 | `btc.coleta.intervalo` | `30000` | intervalo entre coletas, em ms |
 | `btc.analise.limiar-estavel` | `0.01` | variação mínima, em %, para não ser `ESTAVEL` |
 | `btc.topicos.precos` | `btc.precos` | tópico das leituras |
@@ -190,7 +190,7 @@ src/main/java/com/example/bc_monitor
 ├── enums       Movimento
 ├── producer    PrecoProducer, VariacaoProducer
 ├── scheduler   coleta agendada
-└── service     BtcService
+└── service     ColetaService
 ```
 
 ## Roadmap
