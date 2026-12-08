@@ -1,0 +1,19 @@
+# Abre PR semanal com atualização de dependências; vulnerabilidade conhecida vira PR na hora.
+# Os PRs passam pelos mesmos quality gates do CI antes de entrar.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # Spring e afins andam juntos: um PR só em vez de vários
+      spring:
+        patterns:
+          - "org.springframework*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

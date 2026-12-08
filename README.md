@@ -35,7 +35,7 @@ A cada 30 segundos a aplicação consulta o preço do BTC na Binance e publica a
 
 ```mermaid
 flowchart LR
-    B["Binance API<br/>ticker 24h"] -->|"REST a cada 30 s"| S["ColetaScheduler<br/>+ BtcService"]
+    B["Binance API<br/>ticker 24h"] -->|"REST a cada 30 s"| S["Scheduler<br/>+ ColetaService"]
     S -->|"PrecoColetado<br/>chave = símbolo"| T1[("btc.precos")]
     T1 --> A["AnalisadorVariacao<br/>KafkaListener"]
     A -->|"VariacaoCalculada<br/>chave = símbolo"| T2[("btc.variacoes")]
@@ -43,7 +43,7 @@ flowchart LR
     DB -.-> API["API REST"]
 ```
 
-1. **Coleta**: um `@Scheduled` com `fixedDelay` chama o `BtcService`, que busca o ticker na Binance pelo `BinanceClient` (`RestClient` com timeouts), converte para `PrecoColetado` e publica em `btc.precos`.
+1. **Coleta**: um `@Scheduled` com `fixedDelay` chama o `ColetaService`, que busca numa chamada só o ticker de todas as moedas configuradas na Binance pelo `BinanceClient` (`RestClient` com timeouts), converte para `PrecoColetado` e publica em `btc.precos`.
 2. **Análise**: o `AnalisadorVariacao` consome `btc.precos`, guarda o último preço de cada símbolo, calcula a variação percentual entre leituras e classifica o movimento.
 3. **Resultado**: a `VariacaoCalculada` é publicada em `btc.variacoes`, pronta para ser gravada no banco e exposta por API.
 
@@ -58,7 +58,7 @@ flowchart LR
 | Fonte de dados | Binance REST pública (`/api/v3/ticker/24hr`) |
 | Cliente HTTP | `RestClient` com `SimpleClientHttpRequestFactory` |
 | Serialização | JSON com `JacksonJsonSerializer` / `JacksonJsonDeserializer` |
-| Banco | PostgreSQL (persistência na fase 5) |
+| Banco | PostgreSQL 17 com migrations no Flyway (`src/main/resources/db/migration`) |
 | Build | Maven (wrapper incluso) |
 | Qualidade | GitHub Actions + Checkstyle |
 
@@ -125,22 +125,26 @@ O limiar padrão é **0,01%** (`btc.analise.limiar-estavel`). Ele evita que osci
 ### Pré-requisitos
 - JDK 21
 - Docker com Docker Compose
-- PostgreSQL rodando localmente
 
-### 1. Subir Kafka e Kafka UI
+### 1. Subir Kafka, Kafka UI e PostgreSQL
 ```bash
 docker compose up -d
 ```
 - Kafka: `localhost:9092`
 - Kafka UI: http://localhost:8081
+- PostgreSQL: `localhost:5432`, banco `btc_monitor` (usuário e senha `postgres`)
+
+O Flyway cria as tabelas na primeira subida da aplicação.
 
 ### 2. Variáveis de ambiente
-| Variável | Exemplo |
+Os padrões já batem com o `docker-compose.yml`: em desenvolvimento não precisa exportar nada.
+
+| Variável | Padrão |
 |---|---|
 | `KAFKA_HOST` | `localhost:9092` |
 | `DB_URL` | `jdbc:postgresql://localhost:5432/btc_monitor` |
 | `DB_USER` | `postgres` |
-| `DB_PASSWORD` | `sua-senha` |
+| `DB_PASSWORD` | `postgres` |
 
 ### 3. Executar
 ```bash
@@ -158,7 +162,7 @@ variação BTCUSDT CAIU publicada na partição 2 offset 1
 
 | Propriedade | Padrão | Descrição |
 |---|---|---|
-| `btc.coleta.simbolo` | `BTCUSDT` | par consultado na Binance |
+| `btc.coleta.simbolos` | `BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT` | pares consultados na Binance (uma chamada para todos) |
 | `btc.coleta.intervalo` | `30000` | intervalo entre coletas, em ms |
 | `btc.analise.limiar-estavel` | `0.01` | variação mínima, em %, para não ser `ESTAVEL` |
 | `btc.topicos.precos` | `btc.precos` | tópico das leituras |
@@ -190,7 +194,7 @@ src/main/java/com/example/bc_monitor
 ├── enums       Movimento
 ├── producer    PrecoProducer, VariacaoProducer
 ├── scheduler   coleta agendada
-└── service     BtcService
+└── service     ColetaService
 ```
 
 ## Roadmap

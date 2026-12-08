@@ -1,0 +1,11 @@
+# nunca vai para a imagem: segredos e lixo local
+.env
+.env.*
+!.env.example
+.git
+.github
+.idea
+.vscode
+target
+*.iml
+*.log

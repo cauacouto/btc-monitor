@@ -6,8 +6,8 @@
 <!--
   Regras de lint do btc-monitor.
 
-  severity="error"   → quebra o build (gate obrigatório).
-  severity="warning" → só aparece no relatório; vira "error" quando o código estiver limpo.
+  Tudo é severity="error": qualquer violação quebra o build (quality gate do CI).
+  Regra nova entra direto como error depois de limpar o código que ela acusar.
 -->
 <module name="Checker">
     <property name="charset" value="UTF-8"/>
@@ -46,16 +46,13 @@
         <!-- equals sem hashCode quebra HashMap/HashSet. -->
         <module name="EqualsHashCode"/>
 
-        <!-- ===== Só aviso por enquanto (warning) ===== -->
+        <!-- ===== Espaçamento e tamanho de linha ===== -->
 
         <module name="MethodParamPad">
-            <property name="severity" value="warning"/>
         </module>
         <module name="WhitespaceAfter">
-            <property name="severity" value="warning"/>
         </module>
         <module name="WhitespaceAround">
-            <property name="severity" value="warning"/>
             <property name="allowEmptyTypes" value="true"/>
             <property name="allowEmptyConstructors" value="true"/>
         </module>
@@ -63,7 +60,6 @@
 
     <!-- LineLength fica fora do TreeWalker: ele lê o arquivo como texto, não a árvore do Java. -->
     <module name="LineLength">
-        <property name="severity" value="warning"/>
         <property name="max" value="140"/>
     </module>
 </module>
