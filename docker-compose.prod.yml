@@ -1,0 +1,99 @@
+# Produção (VM Oracle Always Free). Nenhuma porta aberta para a internet:
+# a app só faz conexões de saída (Binance, Telegram, IA). Kafka UI só por túnel SSH.
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.prod.yml --profile ui up -d kafka-ui   # opcional
+#
+# Segredos e senhas vêm do .env ao lado deste arquivo (fora do git), ver .env.example.
+name: btc-monitor-prod
+
+x-logs: &logs
+  # sem limite, o log do Docker enche o disco da VM com o tempo
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17.12
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: btc_monitor
+      POSTGRES_USER: ${DB_USER:?defina DB_USER no .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    <<: *logs
+
+  kafka:
+    image: apache/kafka:4.2.2
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # só a rede interna do compose: nada exposto no host
+      KAFKA_LISTENERS: PLAINTEXT://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # 7 dias de histórico nos tópicos: o suficiente para reprocessar, sem encher o disco
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 > /dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    <<: *logs
+
+  app:
+    build: .
+    image: btc-monitor:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # sobrescrevem os valores de dev do .env: aqui os serviços se acham pelo nome
+      DB_URL: jdbc:postgresql://postgres:5432/btc_monitor
+      KAFKA_HOST: kafka:19092
+    mem_limit: 768m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    <<: *logs
+
+  # Opcional. Acesso: ssh -L 8081:localhost:8081 usuario@vm  →  http://localhost:8081
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:v1.0.0
+    profiles: [ui]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: btc-monitor
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
+    depends_on:
+      - kafka
+    <<: *logs
+
+volumes:
+  postgres-data:
+  kafka-data:
