@@ -124,10 +124,31 @@ jobs:
       - name: Empacotar
         run: ./mvnw -B -ntp -DskipTests -Dcheckstyle.skip -Djacoco.skip package
 
+      # Cada achado (ou erro do próprio Trivy) vira anotação no PR: dá para ver sem abrir o log.
       - name: Vulnerabilidades nas dependências do jar
-        run: >-
-          docker run --rm -v "$PWD/target:/scan:ro" aquasec/trivy:0.58.1
-          rootfs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /scan
+        run: |
+          if ! docker run --rm -v "$PWD/target:/scan:ro" aquasec/trivy:0.58.1 \
+              rootfs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --format json /scan \
+              > trivy.json 2> trivy.err; then
+            echo "::error title=Trivy não rodou::$(tail -n 5 trivy.err | tr '\n' ' ' | cut -c1-900)"
+            exit 1
+          fi
+          python3 - <<'EOF'
+          import json, os, sys
+          achados = [v for r in json.load(open("trivy.json", encoding="utf-8")).get("Results") or []
+                     for v in r.get("Vulnerabilities") or []]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as resumo:
+              resumo.write(f"### Trivy: {len(achados)} vulnerabilidades HIGH/CRITICAL com correção\n")
+              if achados:
+                  resumo.write("| CVE | Severidade | Pacote | Versão | Corrigida em |\n|---|---|---|---|---|\n")
+              for v in achados:
+                  resumo.write(f"| {v['VulnerabilityID']} | {v['Severity']} | {v['PkgName']} | "
+                               f"{v['InstalledVersion']} | {v.get('FixedVersion')} |\n")
+                  print(f"::error title={v['VulnerabilityID']} ({v['Severity']})::"
+                        f"{v['PkgName']} {v['InstalledVersion']} → corrigida em {v.get('FixedVersion')}")
+          print(f"{len(achados)} vulnerabilidades HIGH/CRITICAL com correção disponível")
+          sys.exit(1 if achados else 0)
+          EOF
 
       # trivy-secret.yaml acrescenta os formatos que as regras padrão não pegam (Telegram, Groq, OpenRouter)
       - name: Segredos no código
