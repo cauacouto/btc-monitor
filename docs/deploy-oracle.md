@@ -7,7 +7,7 @@ Nenhuma porta fica aberta para a internet além do SSH: a aplicação só faz co
 ```
 VM Oracle A1 (Ubuntu, ARM)
 └── docker compose (docker-compose.prod.yml)
-    ├── app        ← imagem buildada do Dockerfile, lê o .env
+    ├── app        ← imagem buildada do Dockerfile, segredos do Doppler
     ├── kafka      ← só rede interna
     ├── postgres   ← só rede interna, dados em volume
     └── kafka-ui   ← opcional, só em 127.0.0.1 (túnel SSH)
@@ -55,32 +55,62 @@ exit   # saia e entre de novo para o grupo docker valer
 O Ubuntu da Oracle já vem com `unattended-upgrades` ligado: as atualizações de segurança do sistema
 se instalam sozinhas.
 
-## 4. Primeiro deploy
+## 4. Segredos no Doppler
+
+Os segredos ficam no [Doppler](https://www.doppler.com) e entram na aplicação como variáveis de
+ambiente (`doppler run`), sem nenhum arquivo de segredo no disco da VM.
+
+1. Crie a conta (o plano gratuito basta) e um projeto `btc-monitor`. Ele já vem com as configs
+   `dev`, `stg` e `prd`.
+2. Em **`prd`**, cadastre:
+
+   | Segredo | Obrigatório | Valor |
+   |---|---|---|
+   | `DB_USER` | sim | usuário do Postgres, ex.: `btc` |
+   | `DB_PASSWORD` | sim | senha forte: `openssl rand -base64 24` |
+   | `TELEGRAM_BOT_TOKEN` | sim | token do @BotFather |
+   | `TELEGRAM_CHAT_ID` | sim | id do seu chat com o bot |
+   | `GROQ_API_KEY` | não | <https://console.groq.com/keys> |
+   | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | não | segundo provedor de IA |
+   | `OPENROUTER_API_KEY` | não | terceiro provedor de IA |
+   | `GROQ_MODELO`, `CLOUDFLARE_MODELO`, `OPENROUTER_MODELO` | não | só para trocar o modelo padrão |
+   | `BINANCE_BASE_URL` | não | só se a Binance bloquear o IP |
+
+   **Não crie os opcionais com valor vazio**: vazio substitui o padrão do `application.properties`.
+   Se não for usar, não cadastre.
+3. Em `prd` → **Access → Generate Service Token** (só leitura). É a credencial que a VM usa para ler os
+   segredos de `prd` e nada mais.
+
+**Chaves novas:** se um token já esteve num arquivo local ou num chat, gere outro antes de cadastrar.
+
+- **Telegram:** @BotFather → `/revoke` → escolha o bot → copie o token novo. O antigo para de funcionar
+  na hora, e o `chat_id` não muda.
+- **Groq:** no console, apague a chave antiga e crie outra.
+
+## 5. Primeiro deploy
 
 ```bash
 git clone https://github.com/cauacouto/btc-monitor.git
 cd btc-monitor
-
-cp .env.example .env
-chmod 600 .env
-nano .env
 ```
 
-No `.env`, preencha:
+Instale o CLI do Doppler seguindo a seção Ubuntu/Debian de <https://docs.doppler.com/docs/install-cli>.
+Depois, ligue o service token a esta pasta. O espaço no começo da linha tira o comando do histórico do
+bash, que no Ubuntu já vem com `HISTCONTROL=ignoreboth`:
 
-- `DB_USER` e `DB_PASSWORD`: o usuário que quiser e uma senha forte (`openssl rand -base64 24`).
-- `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID`.
-- `GROQ_API_KEY` e, se tiver, as chaves dos outros provedores de IA.
-
-Não precisa mexer em `DB_URL` nem em `KAFKA_HOST`: o compose de produção aponta para os contêineres.
+```bash
+ doppler configure set token dp.st.prd.SEU_TOKEN --scope ~/btc-monitor
+doppler secrets --only-names     # deve listar DB_USER, DB_PASSWORD, TELEGRAM_..., sem mostrar valores
+```
 
 ```bash
 ./scripts/deploy.sh
 ```
 
+O script confere se os segredos obrigatórios existem, faz `git pull` e sobe tudo com `doppler run`.
 O primeiro build leva alguns minutos, porque baixa as dependências do Maven dentro do Docker.
 
-## 5. Conferir
+## 6. Conferir
 
 ```bash
 docker compose -f docker-compose.prod.yml ps          # postgres e kafka "healthy", app "running"
@@ -94,22 +124,23 @@ No log da app devem aparecer, nesta ordem:
 3. `preço coletado: ...` a cada 30 s
 4. `resumo de AAAA-MM-DD enviado`: na primeira subida chega no Telegram o resumo do dia anterior
 
-Se aparecer `HTTP 451` ao falar com a Binance, o IP foi bloqueado. Coloque no `.env`
+Se aparecer `HTTP 451` ao falar com a Binance, o IP foi bloqueado. Cadastre no Doppler
 `BINANCE_BASE_URL=https://data-api.binance.vision` e rode o deploy de novo.
 
-## 6. Operação
+## 7. Operação
 
 | Tarefa | Comando |
 |---|---|
 | Atualizar para a última versão da `main` | `./scripts/deploy.sh` |
 | Ver logs | `docker compose -f docker-compose.prod.yml logs -f app` |
 | Reiniciar a app | `docker compose -f docker-compose.prod.yml restart app` |
-| Mudar um valor do `.env` | editar e rodar `docker compose -f docker-compose.prod.yml up -d app` |
+| Trocar um segredo | editar no Doppler e rodar `./scripts/deploy.sh` (a app é recriada com o valor novo) |
 | Kafka UI | na VM: `docker compose -f docker-compose.prod.yml --profile ui up -d kafka-ui`; no seu PC: `ssh -L 8081:localhost:8081 ubuntu@IP_DA_VM` e abra <http://localhost:8081> |
 | Consultar o banco | `docker compose -f docker-compose.prod.yml exec postgres psql -U SEU_DB_USER btc_monitor` |
 | Backup do banco | `docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U SEU_DB_USER btc_monitor > backup-$(date +%F).sql` |
 
-Os contêineres têm `restart: unless-stopped`: voltam sozinhos se a VM reiniciar.
+Os contêineres têm `restart: unless-stopped`: voltam sozinhos se a VM reiniciar, com os segredos
+que tinham ao serem criados. O Doppler só é chamado no deploy. Os comandos acima não precisam dele.
 Os logs do Docker estão limitados a 30 MB por contêiner, e os tópicos do Kafka guardam 7 dias.
 
 ## Riscos conhecidos
@@ -120,4 +151,5 @@ Os logs do Docker estão limitados a 30 MB por contêiner, e os tópicos do Kafk
 | Falta de capacidade ARM em São Paulo | Tentar de novo ou trocar o Availability Domain |
 | A Binance bloqueia o IP | `BINANCE_BASE_URL=https://data-api.binance.vision` |
 | Um provedor de IA tira o modelo do ar | O roteador passa para o próximo, e o resumo sai mesmo sem IA |
-| A VM é perdida | O código está no GitHub e o `.env` precisa de cópia sua fora da VM; o banco guarda só alertas e resumos (backup acima) |
+| A VM é perdida | Código no GitHub e segredos no Doppler: basta uma VM nova e os passos 3 a 5. O banco guarda só alertas e resumos (backup acima) |
+| Alguém com acesso ao Docker da VM | `docker inspect` mostra as variáveis dos contêineres: mantenha a VM só com o seu usuário e a chave SSH só com você |

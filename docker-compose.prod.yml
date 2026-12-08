@@ -1,10 +1,11 @@
 # Produção (VM Oracle Always Free). Nenhuma porta aberta para a internet:
 # a app só faz conexões de saída (Binance, Telegram, IA). Kafka UI só por túnel SSH.
 #
-#   docker compose -f docker-compose.prod.yml up -d --build
-#   docker compose -f docker-compose.prod.yml --profile ui up -d kafka-ui   # opcional
+#   doppler run -- docker compose -f docker-compose.prod.yml up -d --build   (ou ./scripts/deploy.sh)
+#   docker compose -f docker-compose.prod.yml --profile ui up -d kafka-ui     # opcional
 #
-# Segredos e senhas vêm do .env ao lado deste arquivo (fora do git), ver .env.example.
+# Segredos: variáveis de ambiente injetadas pelo Doppler (doppler run). Nenhum arquivo de
+# segredo no disco. Sem Doppler, um .env ao lado deste arquivo também funciona (ver .env.example).
 name: btc-monitor-prod
 
 x-logs: &logs
@@ -21,8 +22,9 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: btc_monitor
-      POSTGRES_USER: ${DB_USER:?defina DB_USER no .env}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+      # lidos do ambiente só ao criar o contêiner (doppler run); ps/logs/exec não precisam deles
+      POSTGRES_USER: ${DB_USER:-}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -67,11 +69,25 @@ services:
     build: .
     image: btc-monitor:latest
     restart: unless-stopped
-    env_file: .env
     environment:
-      # sobrescrevem os valores de dev do .env: aqui os serviços se acham pelo nome
+      # fixos: aqui os serviços se acham pelo nome
       DB_URL: jdbc:postgresql://postgres:5432/btc_monitor
       KAFKA_HOST: kafka:19092
+      # Segredos sem valor aqui: vêm do ambiente na hora de criar o contêiner (doppler run)
+      # e só entram se existirem — vazio não serve, o Spring usaria "" em vez do padrão.
+      # Os obrigatórios são conferidos pelo scripts/deploy.sh antes de subir.
+      DB_USER:
+      DB_PASSWORD:
+      TELEGRAM_BOT_TOKEN:
+      TELEGRAM_CHAT_ID:
+      GROQ_API_KEY:
+      GROQ_MODELO:
+      CLOUDFLARE_ACCOUNT_ID:
+      CLOUDFLARE_API_TOKEN:
+      CLOUDFLARE_MODELO:
+      OPENROUTER_API_KEY:
+      OPENROUTER_MODELO:
+      BINANCE_BASE_URL:
     mem_limit: 768m
     depends_on:
       postgres:
