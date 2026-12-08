@@ -14,6 +14,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Quality gates: o PR só entra com os quatro jobs verdes.
+#   1. Lint        → Checkstyle sem nenhuma violação
+#   2. Testes      → unitários passando + cobertura mínima (80% linhas, 70% ramos) das regras de negócio
+#   3. Integração  → app sobe contra Postgres e Kafka reais (Flyway, entidades, beans)
+#   4. Segurança   → nenhuma vulnerabilidade HIGH/CRITICAL com correção disponível no jar, nenhum segredo no código
 jobs:
   lint:
     name: Lint (Checkstyle)
@@ -30,8 +35,8 @@ jobs:
       - name: Checkstyle
         run: ./mvnw -B -ntp checkstyle:check
 
-  build:
-    name: Build
+  testes:
+    name: Testes unitários e cobertura
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -42,7 +47,90 @@ jobs:
           java-version: '21'
           cache: maven
 
-      # Testes ficam de fora até a fase 6: o contextLoads precisa de Postgres e Kafka.
-      # O lint já roda no job acima, por isso o -Dcheckstyle.skip aqui.
-      - name: Compilar e empacotar
-        run: ./mvnw -B -ntp -DskipTests -Dcheckstyle.skip package
+      # verify = testes + jacoco:check (falha abaixo do mínimo do pom.xml) + empacotamento
+      - name: Testes, cobertura e build
+        run: ./mvnw -B -ntp -Dcheckstyle.skip verify
+
+      - name: Resumo da cobertura
+        if: always()
+        run: |
+          [ -f target/site/jacoco/jacoco.csv ] || exit 0
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import csv
+          linhas = [0, 0]; ramos = [0, 0]
+          for r in csv.DictReader(open("target/site/jacoco/jacoco.csv")):
+              linhas[0] += int(r["LINE_COVERED"]); linhas[1] += int(r["LINE_MISSED"])
+              ramos[0] += int(r["BRANCH_COVERED"]); ramos[1] += int(r["BRANCH_MISSED"])
+          pct = lambda c, m: 100 * c / max(1, c + m)
+          print("### Cobertura das regras de negócio")
+          print("| Métrica | Cobertura | Mínimo |")
+          print("|---|---|---|")
+          print(f"| Linhas | {pct(*linhas):.1f}% | 80% |")
+          print(f"| Ramos | {pct(*ramos):.1f}% | 70% |")
+          EOF
+
+  integracao:
+    name: Integração (Postgres + Kafka)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_DB: btc_monitor
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d btc_monitor"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      kafka:
+        # configuração padrão da imagem: KRaft num nó só, anunciando localhost:9092
+        image: apache/kafka:4.2.2
+        ports: ['9092:9092']
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
+          --health-interval 10s --health-timeout 10s --health-retries 15
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/btc_monitor
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      KAFKA_HOST: localhost:9092
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # A Binance bloqueia IPs dos EUA (runners do GitHub): a app sobe mesmo assim, só loga o aviso.
+      - name: Teste de integração
+        run: ./mvnw -B -ntp -Dcheckstyle.skip -Dgroups=integracao -Dtestes.excluidos=nenhum test
+
+  seguranca:
+    name: Segurança (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # O jar tem as versões exatas que vão para produção (o pom sozinho depende do BOM do Spring Boot).
+      - name: Empacotar
+        run: ./mvnw -B -ntp -DskipTests -Dcheckstyle.skip -Djacoco.skip package
+
+      - name: Vulnerabilidades nas dependências do jar
+        run: >-
+          docker run --rm -v "$PWD/target:/scan:ro" aquasec/trivy:0.58.1
+          rootfs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /scan
+
+      # trivy-secret.yaml acrescenta os formatos que as regras padrão não pegam (Telegram, Groq, OpenRouter)
+      - name: Segredos no código
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" aquasec/trivy:0.58.1
+          fs --scanners secret --secret-config /src/trivy-secret.yaml --skip-dirs /src/target --exit-code 1 /src

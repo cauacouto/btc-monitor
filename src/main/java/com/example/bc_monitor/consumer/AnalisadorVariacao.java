@@ -31,17 +31,17 @@ public class AnalisadorVariacao {
     public void analisar(PrecoColetado preco) {
 
         BigDecimal anterior = ultimoPreco.get(preco.simbolo());
-        ultimoPreco.put(preco.simbolo(),preco.preco());
+        ultimoPreco.put(preco.simbolo(), preco.preco());
 
-        if (anterior == null){
-            log.info("primeira leitura de {}: {}",preco.simbolo(),
+        if (anterior == null) {
+            log.info("primeira leitura de {}: {}", preco.simbolo(),
                     preco.preco());
             return;
 
         }
 
-        BigDecimal variacao = calcularVariacao(anterior,preco.preco());
-        Movimento movimento = classificar(variacao,limiarEstavel);
+        BigDecimal variacao = calcularVariacao(anterior, preco.preco());
+        Movimento movimento = classificar(variacao, limiarEstavel);
         VariacaoCalculada resultado = new VariacaoCalculada(
                 preco.simbolo(),     // simbolo
                 anterior,            // precoAnterior
@@ -55,14 +55,14 @@ public class AnalisadorVariacao {
     }
 
 
-    private BigDecimal calcularVariacao(BigDecimal anterior , BigDecimal atual){
+    private BigDecimal calcularVariacao(BigDecimal anterior, BigDecimal atual) {
         return atual.subtract(anterior)
                 .multiply(BigDecimal.valueOf(100))
-                .divide(anterior,4, RoundingMode.HALF_UP);
+                .divide(anterior, 4, RoundingMode.HALF_UP);
     }
 
-    private Movimento classificar(BigDecimal varicao,BigDecimal limiar){
-        if (varicao.abs().compareTo(limiar) < 0){
+    private Movimento classificar(BigDecimal varicao, BigDecimal limiar) {
+        if (varicao.abs().compareTo(limiar) < 0) {
             return Movimento.ESTAVEL;
         }
         return varicao.signum() > 0 ? Movimento.SUBIU : Movimento.CAIU;

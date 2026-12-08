@@ -1,0 +1,155 @@
+package com.example.bc_monitor.consumer;
+
+import com.example.bc_monitor.client.BinanceClient;
+import com.example.bc_monitor.config.AlertaProperties;
+import com.example.bc_monitor.dto.BinanceKline;
+import com.example.bc_monitor.dto.MovimentoRelevante;
+import com.example.bc_monitor.dto.PrecoColetado;
+import com.example.bc_monitor.entity.Alerta;
+import com.example.bc_monitor.enums.Movimento;
+import com.example.bc_monitor.producer.AlertaProducer;
+import com.example.bc_monitor.repository.AlertaRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.web.client.ResourceAccessException;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class DetectorMovimentoTest {
+
+    private static final Instant AGORA = Instant.parse("2026-12-07T15:00:00Z");
+    private static final String BTC = "BTCUSDT";
+
+    // janela 60 min, limiar 2,5%, cooldown 60 min, reforço 2x, atraso máximo 120 s
+    private final AlertaProperties props = new AlertaProperties(60, new BigDecimal("2.5"), 60, new BigDecimal("2"), 120);
+    private final AlertaRepository repositorio = mock(AlertaRepository.class);
+    private final AlertaProducer producer = mock(AlertaProducer.class);
+    private final BinanceClient binance = mock(BinanceClient.class);
+    private final DetectorMovimento detector = new DetectorMovimento(props, repositorio, producer, binance,
+            Clock.fixed(AGORA, ZoneOffset.UTC), List.of(BTC));
+
+    @BeforeEach
+    void preparar() {
+        when(repositorio.save(any(Alerta.class))).thenAnswer(chamada -> chamada.getArgument(0));
+        when(repositorio.findTopBySimboloAndDirecaoOrderByDetectadoEmDesc(anyString(), any())).thenReturn(Optional.empty());
+    }
+
+    private static PrecoColetado leitura(String preco, Instant quando) {
+        return new PrecoColetado(BTC, new BigDecimal(preco), BigDecimal.ZERO, quando, null);
+    }
+
+    private MovimentoRelevante publicado() {
+        ArgumentCaptor<MovimentoRelevante> captor = ArgumentCaptor.forClass(MovimentoRelevante.class);
+        verify(producer).publicar(captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void altaAcimaDoLimiarContraAMinimaDaJanelaGeraAlerta() {
+        detector.analisar(leitura("100", AGORA.minus(Duration.ofSeconds(90))));
+        detector.analisar(leitura("103", AGORA));
+
+        MovimentoRelevante alerta = publicado();
+        assertThat(alerta.direcao()).isEqualTo(Movimento.SUBIU);
+        assertThat(alerta.precoReferencia()).isEqualByComparingTo("100");
+        assertThat(alerta.variacaoPercentual()).isEqualByComparingTo("3.0000");
+        verify(repositorio).save(any(Alerta.class));
+    }
+
+    @Test
+    void variacaoAbaixoDoLimiarNaoAlerta() {
+        detector.analisar(leitura("100", AGORA.minus(Duration.ofSeconds(60))));
+        detector.analisar(leitura("102.4", AGORA));
+
+        verify(producer, never()).publicar(any());
+    }
+
+    @Test
+    void leituraForaDeOrdemEIgnorada() {
+        detector.analisar(leitura("100", AGORA));
+        detector.analisar(leitura("50", AGORA.minusSeconds(30)));   // mais velha que a última: ignorada
+        detector.analisar(leitura("100.5", AGORA.plusSeconds(1)));
+
+        verify(producer, never()).publicar(any());
+    }
+
+    @Test
+    void leituraAtrasadaAlimentaAJanelaMasNaoAlerta() {
+        detector.analisar(leitura("100", AGORA.minus(Duration.ofMinutes(10))));
+        detector.analisar(leitura("110", AGORA.minus(Duration.ofMinutes(5))));  // +10%, mas velha demais
+
+        verify(producer, never()).publicar(any());
+
+        // a leitura atrasada entrou na janela: 104 é −5,45% contra a máxima 110 (maior que +4% contra 100)
+        detector.analisar(leitura("104", AGORA));
+        MovimentoRelevante alerta = publicado();
+        assertThat(alerta.direcao()).isEqualTo(Movimento.CAIU);
+        assertThat(alerta.precoReferencia()).isEqualByComparingTo("110");
+    }
+
+    @Test
+    void leituraMaisVelhaQueAJanelaSaiDaComparacao() {
+        detector.analisar(leitura("100", AGORA.minus(Duration.ofMinutes(61))));  // fora da janela de 60 min
+        detector.analisar(leitura("103", AGORA));
+
+        verify(producer, never()).publicar(any());
+    }
+
+    @Test
+    void dentroDoCooldownSoAlertaDeNovoSeAVariacaoDobrar() {
+        Alerta anterior = new Alerta(BTC, Movimento.SUBIU, new BigDecimal("100"), new BigDecimal("102.8"),
+                new BigDecimal("2.8"), 60, AGORA.minus(Duration.ofMinutes(20)));
+        when(repositorio.findTopBySimboloAndDirecaoOrderByDetectadoEmDesc(BTC, Movimento.SUBIU)).thenReturn(Optional.of(anterior));
+
+        detector.analisar(leitura("100", AGORA.minusSeconds(60)));
+        detector.analisar(leitura("103", AGORA.minusSeconds(30)));   // +3%: menos que 2 x 2,8%
+        verify(producer, never()).publicar(any());
+
+        detector.analisar(leitura("106", AGORA));                    // +6%: passa de 5,6%
+        assertThat(publicado().variacaoPercentual()).isEqualByComparingTo("6.0000");
+    }
+
+    @Test
+    void aquecimentoCarregaAJanelaSemOCandleAberto() {
+        when(binance.buscarKlines(eq(BTC), eq("1m"), anyInt())).thenReturn(List.of(
+                candle("100", AGORA.minus(Duration.ofMinutes(2))),
+                candle("101", AGORA.minus(Duration.ofMinutes(1))),
+                candle("50", AGORA.plusSeconds(30))));                // ainda aberto: fica de fora
+
+        detector.aquecerJanelas();
+        detector.analisar(leitura("103", AGORA));
+
+        // comparado com a mínima aquecida (100), não com o candle aberto (50)
+        assertThat(publicado().precoReferencia()).isEqualByComparingTo("100");
+    }
+
+    @Test
+    void aquecimentoSemBinanceNaoDerrubaASubida() {
+        when(binance.buscarKlines(anyString(), anyString(), anyInt())).thenThrow(new ResourceAccessException("451"));
+
+        assertThatCode(detector::aquecerJanelas).doesNotThrowAnyException();
+    }
+
+    private static BinanceKline candle(String fechamento, Instant fechadoEm) {
+        BigDecimal f = new BigDecimal(fechamento);
+        return new BinanceKline(fechadoEm.minus(Duration.ofMinutes(1)), f, f, f, f, fechadoEm, BigDecimal.ONE);
+    }
+}

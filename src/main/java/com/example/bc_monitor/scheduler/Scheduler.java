@@ -14,8 +14,7 @@ public class Scheduler {
     }
 
     @Scheduled(fixedDelayString = "${btc.coleta.intervalo}")
-    public void executar(){
-
+    public void executar() {
         coletaService.coletar();
     }
 }

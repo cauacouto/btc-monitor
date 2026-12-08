@@ -31,7 +31,8 @@ public class ProducerKafkaConfig {
     }
 
     @Bean
-    public ProducerFactory<String, VariacaoCalculada> producerFactoryVariacao(@Value("${spring.kafka.bootstrap-servers}") String bootstrapAddress) {
+    public ProducerFactory<String, VariacaoCalculada> producerFactoryVariacao(
+            @Value("${spring.kafka.bootstrap-servers}") String bootstrapAddress) {
         return new DefaultKafkaProducerFactory<>(configsComuns(bootstrapAddress));
     }
 
@@ -42,7 +43,8 @@ public class ProducerKafkaConfig {
     }
 
     @Bean
-    public ProducerFactory<String, MovimentoRelevante> producerFactoryAlerta(@Value("${spring.kafka.bootstrap-servers}") String bootstrapAddress) {
+    public ProducerFactory<String, MovimentoRelevante> producerFactoryAlerta(
+            @Value("${spring.kafka.bootstrap-servers}") String bootstrapAddress) {
         return new DefaultKafkaProducerFactory<>(configsComuns(bootstrapAddress));
     }
 

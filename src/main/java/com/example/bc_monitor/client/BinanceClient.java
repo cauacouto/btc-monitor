@@ -2,6 +2,7 @@ package com.example.bc_monitor.client;
 
 import com.example.bc_monitor.dto.BinanceKline;
 import com.example.bc_monitor.dto.BinanceTicker24h;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -18,6 +19,7 @@ public class BinanceClient {
 
     private final RestClient restClient;
 
+    @Autowired
     public BinanceClient(RestClient.Builder builder,
                          @Value("${binance.base-url}") String baseUrl) {
 
@@ -29,6 +31,11 @@ public class BinanceClient {
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
                 .build();
+    }
+
+    /** Para teste: recebe o RestClient já ligado a um servidor falso. */
+    BinanceClient(RestClient restClient) {
+        this.restClient = restClient;
     }
 
     /**

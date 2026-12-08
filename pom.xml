@@ -28,6 +28,10 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<!-- quality gates (ver .github/workflows/ci.yml) -->
+		<cobertura.minima.linhas>0.80</cobertura.minima.linhas>
+		<cobertura.minima.ramos>0.70</cobertura.minima.ramos>
+		<testes.excluidos>integracao</testes.excluidos>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -158,6 +162,70 @@
 						<goals>
 							<goal>check</goal>
 						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<!-- integração (Postgres + Kafka de verdade) só roda quando pedida: -Dgroups=integracao -Dtestes.excluidos=nenhum -->
+					<excludedGroups>${testes.excluidos}</excludedGroups>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.jacoco</groupId>
+				<artifactId>jacoco-maven-plugin</artifactId>
+				<version>0.8.16</version>
+				<configuration>
+					<!-- ligação com Kafka/Spring: coberta pelo teste de integração, não pelos unitários -->
+					<excludes>
+						<exclude>com/example/bc_monitor/BcMonitorApplication.class</exclude>
+						<exclude>com/example/bc_monitor/config/*Config.class</exclude>
+						<exclude>com/example/bc_monitor/producer/**</exclude>
+						<exclude>com/example/bc_monitor/scheduler/**</exclude>
+					</excludes>
+				</configuration>
+				<executions>
+					<execution>
+						<id>preparar-agente</id>
+						<goals>
+							<goal>prepare-agent</goal>
+						</goals>
+					</execution>
+					<execution>
+						<id>relatorio</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>report</goal>
+						</goals>
+					</execution>
+					<!-- quality gate: cobertura mínima das regras de negócio -->
+					<execution>
+						<id>cobertura-minima</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+						<configuration>
+							<rules>
+								<rule>
+									<element>BUNDLE</element>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>${cobertura.minima.linhas}</minimum>
+										</limit>
+										<limit>
+											<counter>BRANCH</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>${cobertura.minima.ramos}</minimum>
+										</limit>
+									</limits>
+								</rule>
+							</rules>
+						</configuration>
 					</execution>
 				</executions>
 			</plugin>

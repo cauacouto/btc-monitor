@@ -9,9 +9,8 @@ import org.springframework.kafka.config.TopicBuilder;
 @Configuration
 public class TopicConfig {
 
-
     @Bean
-    public NewTopic topicosPrecos (@Value("${btc.topicos.precos}") String nome){
+    public NewTopic topicosPrecos(@Value("${btc.topicos.precos}") String nome) {
         return TopicBuilder.name(nome)
                 .partitions(3)
                 .replicas(1)
@@ -19,7 +18,7 @@ public class TopicConfig {
     }
 
     @Bean
-    public NewTopic topicosVariacoes (@Value("${btc.topicos.variacoes}") String nome){
+    public NewTopic topicosVariacoes(@Value("${btc.topicos.variacoes}") String nome) {
         return TopicBuilder.name(nome)
                 .partitions(3)
                 .replicas(1)

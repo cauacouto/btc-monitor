@@ -13,23 +13,20 @@ public class PrecoProducer {
     private final KafkaTemplate<String, PrecoColetado> kafkaTemplate;
     private final String topico;
 
-    public PrecoProducer(KafkaTemplate<String, PrecoColetado> kafkaTemplate, @Value("${btc.topicos.precos}")String topico) {
+    public PrecoProducer(KafkaTemplate<String, PrecoColetado> kafkaTemplate, @Value("${btc.topicos.precos}") String topico) {
         this.kafkaTemplate = kafkaTemplate;
         this.topico = topico;
     }
 
-    public void publicar(PrecoColetado preco){
-        kafkaTemplate.send(topico,preco.simbolo(),preco)
-                .whenComplete((resultado,erro) ->{
-                    if (erro == null){
-                        log.info("publicado {} na partição {} offset {}",preco.simbolo(),resultado.getRecordMetadata().partition()
-                                ,resultado.getRecordMetadata().offset());
-                    }else {
-                        log.error("falha ao publicar {}",preco.simbolo(),erro);
+    public void publicar(PrecoColetado preco) {
+        kafkaTemplate.send(topico, preco.simbolo(), preco)
+                .whenComplete((resultado, erro) -> {
+                    if (erro == null) {
+                        log.info("publicado {} na partição {} offset {}", preco.simbolo(),
+                                resultado.getRecordMetadata().partition(), resultado.getRecordMetadata().offset());
+                    } else {
+                        log.error("falha ao publicar {}", preco.simbolo(), erro);
                     }
                 });
-
-
     }
-
 }
