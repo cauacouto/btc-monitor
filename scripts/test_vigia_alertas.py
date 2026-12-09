@@ -4,15 +4,30 @@ Nenhum teste fala com o Grafana ou o Telegram reais.
 """
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from vigia_alertas import (
-    Disparo,
+    GrafanaIndisponivel,
     Resultado,
+    adquirir_trava,
+    ambiente_do_agente,
+    buscar_alertas,
     carregar_estado,
+    comando_agente,
+    enviar_telegram,
+    liberar_trava,
+    preparar_worktree,
+    remover_worktree,
+    rodar_agente,
     disparos_ativos,
     escolher_novo,
     ler_resultado,
@@ -128,6 +143,149 @@ class NucleoTest(unittest.TestCase):
         [d] = disparos_ativos([ALERTA])
         msg = montar_mensagem(d, "dev", Resultado("sem_pr", "x" * 10_000, None, "p"))
         self.assertLessEqual(len(msg), 4000)
+
+
+class ServidorFalso:
+    """HTTP local que responde o status/corpo configurados e guarda a última requisição."""
+
+    def __init__(self, status=200, corpo=b"[]"):
+        self.status, self.corpo, self.ultima = status, corpo, None
+        dono = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def _responder(self):
+                tamanho = int(self.headers.get("Content-Length") or 0)
+                dono.ultima = {"caminho": self.path, "cabecalhos": dict(self.headers),
+                               "corpo": self.rfile.read(tamanho).decode("utf-8")}
+                self.send_response(dono.status)
+                self.end_headers()
+                self.wfile.write(dono.corpo)
+
+            do_GET = do_POST = _responder
+
+            def log_message(self, *args):
+                pass
+
+        self.servidor = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.servidor.server_address[1]}"
+        threading.Thread(target=self.servidor.serve_forever, daemon=True).start()
+
+    def desligar(self):
+        self.servidor.shutdown()
+        self.servidor.server_close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.desligar()
+
+
+def url_porta_fechada():
+    s = ServidorFalso()
+    s.desligar()
+    return s.url
+
+
+def git(*args, cwd):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+class IntegracoesTest(unittest.TestCase):
+    def test_buscar_alertas_decodifica_utf8(self):
+        with ServidorFalso(corpo=json.dumps([ALERTA], ensure_ascii=False).encode("utf-8")) as s:
+            [a] = buscar_alertas(s.url, "admin", "segredo")
+        self.assertIn("últimos", a["annotations"]["summary"])
+        self.assertTrue(s.ultima["cabecalhos"]["Authorization"].startswith("Basic "))
+        self.assertIn("active=true&silenced=false&inhibited=false", s.ultima["caminho"])
+
+    def test_buscar_alertas_erros_viram_indisponivel(self):
+        for status, corpo in [(401, b"{}"), (502, b"erro"), (200, b"<html>")]:
+            with self.subTest(status=status), ServidorFalso(status, corpo) as s:
+                with self.assertRaises(GrafanaIndisponivel) as erro:
+                    buscar_alertas(s.url, "admin", "segredo")
+                self.assertNotIn("segredo", str(erro.exception))
+        with self.assertRaises(GrafanaIndisponivel):
+            buscar_alertas(url_porta_fechada(), "admin", "segredo", timeout=2)
+
+    def test_enviar_telegram_ok(self):
+        with ServidorFalso(200, b'{"ok": true}') as s:
+            self.assertTrue(enviar_telegram("TOKEN-FALSO", "-100", "últimos", api_base=s.url))
+        self.assertEqual(s.ultima["caminho"], "/botTOKEN-FALSO/sendMessage")
+        corpo = parse_qs(s.ultima["corpo"])
+        self.assertEqual((corpo["chat_id"], corpo["text"]), (["-100"], ["últimos"]))
+
+    def test_enviar_telegram_falha_nao_loga_token(self):
+        with self.assertLogs("vigia", level="WARNING") as logs:
+            with ServidorFalso(400, b'{"ok": false}') as s:
+                self.assertFalse(enviar_telegram("TOKEN-FALSO", "-100", "x", api_base=s.url))
+            self.assertFalse(enviar_telegram("TOKEN-FALSO", "-100", "x", api_base=url_porta_fechada(), timeout=2))
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn("HTTP 400", logs.output[0])
+        for linha in logs.output:
+            self.assertNotIn("TOKEN-FALSO", linha)
+
+    def test_trava_exclusiva(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trava = Path(tmp) / "vigia.lock"
+            self.assertTrue(adquirir_trava(trava, 1000.0))
+            self.assertFalse(adquirir_trava(trava, 1001.0))
+            liberar_trava(trava)
+            self.assertTrue(adquirir_trava(trava, 1002.0))
+
+    def test_trava_velha_e_reassumida(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trava = Path(tmp) / "vigia.lock"
+            self.assertTrue(adquirir_trava(trava, 0.0))
+            self.assertFalse(adquirir_trava(trava, 2399.0))
+            self.assertTrue(adquirir_trava(trava, 2401.0))
+            self.assertFalse(adquirir_trava(trava, 2402.0))
+
+    def test_ambiente_do_agente_remove_segredos(self):
+        env = {n: "x" for n in ["OPS_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN", "GROQ_API_KEY", "DB_PASSWORD",
+                                "DB_USER", "GRAFANA_ADMIN_PASSWORD", "GRAFANA_SENHA", "PATH"]}
+        self.assertEqual(set(ambiente_do_agente(env)), {"GRAFANA_SENHA", "PATH"})
+
+    def test_comando_agente_proibe_merge_e_push_na_main(self):
+        cmd = comando_agente("claude")
+        self.assertEqual(cmd[:2], ["claude", "-p"])
+        proibidos = cmd[cmd.index("--disallowedTools") + 1]
+        self.assertIn("Bash(gh pr merge:*)", proibidos)
+        self.assertIn("Bash(git push origin main:*)", proibidos)
+        self.assertNotIn("Bash(gh pr merge", cmd[cmd.index("--allowedTools") + 1])
+
+    def test_rodar_agente_devolve_stdout_e_grava_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            caminho_log = Path(tmp) / "logs" / "d.log"
+            cmd = [sys.executable, "-c", "import sys; d = sys.stdin.read(); print('saída:' + d); print('aviso', file=sys.stderr)"]
+            env = {**os.environ, "PYTHONIOENCODING": "utf-8"}  # o Python falso; o claude já usa UTF-8
+            saida = rodar_agente(cmd, "prompt ç", Path(tmp), env, caminho_log)
+            self.assertEqual(saida.strip(), "saída:prompt ç")
+            self.assertIn("aviso", caminho_log.read_text(encoding="utf-8"))
+
+    def test_rodar_agente_timeout_devolve_vazio(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            caminho_log = Path(tmp) / "d.log"
+            cmd = [sys.executable, "-c", "import time; time.sleep(5)"]
+            self.assertEqual(rodar_agente(cmd, "", Path(tmp), dict(os.environ), caminho_log, timeout_s=1), "")
+            self.assertIn("tempo esgotado", caminho_log.read_text(encoding="utf-8"))
+
+    def test_worktree_ida_e_volta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            origem, repo = Path(tmp) / "origem", Path(tmp) / "repo"
+            origem.mkdir()
+            git("init", "-q", "-b", "main", cwd=origem)
+            (origem / "a.txt").write_text("a")
+            git("add", ".", cwd=origem)
+            git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a", cwd=origem)
+            git("clone", "-q", str(origem), str(repo), cwd=tmp)
+            destino = Path(tmp) / "trabalho" / "fix_alerta-x"
+            preparar_worktree(repo, destino, "fix/alerta-x")
+            self.assertTrue((destino / "a.txt").exists())
+            self.assertEqual(git("branch", "--show-current", cwd=destino).strip(), "fix/alerta-x")
+            remover_worktree(repo, destino, "fix/alerta-x", apagar_branch=True)
+            self.assertFalse(destino.exists())
+            self.assertEqual(git("branch", "--list", "fix/alerta-x", cwd=repo).strip(), "")
 
 
 if __name__ == "__main__":

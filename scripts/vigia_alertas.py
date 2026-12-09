@@ -7,10 +7,16 @@ Só biblioteca padrão. Desenho: docs/superpowers/specs/2026-12-09-vigia-alertas
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
 import re
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -135,3 +141,125 @@ def montar_mensagem(d: Disparo, ambiente: str, r: Resultado) -> str:
     # Corta a causa, que é a parte longa, mantendo a linha final (link do PR / próximo passo).
     sobra = LIMITE_MENSAGEM - len(texto) + len(r.causa) - 1
     return f"{cabecalho}\n{d.resumo}\n\nCausa: {r.causa[:max(sobra, 0)]}…\n{final}"[:LIMITE_MENSAGEM]
+
+
+# ---------------------------------------------------------------- integrações
+
+class GrafanaIndisponivel(Exception):
+    """Grafana fora do ar, túnel fechado, credencial errada ou resposta inesperada."""
+
+
+def buscar_alertas(url: str, usuario: str, senha: str, timeout: float = 10) -> list[dict]:
+    pedido = urllib.request.Request(
+        f"{url.rstrip('/')}/api/alertmanager/grafana/api/v2/alerts?active=true&silenced=false&inhibited=false")
+    credencial = base64.b64encode(f"{usuario}:{senha}".encode("utf-8")).decode("ascii")
+    pedido.add_header("Authorization", f"Basic {credencial}")
+    try:
+        with urllib.request.urlopen(pedido, timeout=timeout) as resposta:
+            corpo = resposta.read()
+    except urllib.error.HTTPError as erro:
+        raise GrafanaIndisponivel(f"Grafana respondeu HTTP {erro.code}") from None
+    except (urllib.error.URLError, OSError) as erro:
+        raise GrafanaIndisponivel(f"Grafana inacessível: {type(erro).__name__}") from None
+    try:
+        alertas = json.loads(corpo)  # bytes: o json decodifica como UTF-8
+    except ValueError:
+        raise GrafanaIndisponivel("Grafana devolveu algo que não é JSON") from None
+    if not isinstance(alertas, list):
+        raise GrafanaIndisponivel("Grafana devolveu um formato inesperado")
+    return alertas
+
+
+def enviar_telegram(token: str, chat_id: str, texto: str, api_base: str = "https://api.telegram.org",
+                    timeout: float = 10) -> bool:
+    dados = urllib.parse.urlencode({"chat_id": chat_id, "text": texto}).encode("utf-8")
+    # Nunca logar a URL nem str(erro) de URLError: a URL contém o token.
+    try:
+        with urllib.request.urlopen(f"{api_base}/bot{token}/sendMessage", data=dados, timeout=timeout):
+            return True
+    except urllib.error.HTTPError as erro:
+        log.warning("Telegram recusou: HTTP %s", erro.code)
+    except (urllib.error.URLError, OSError) as erro:
+        log.warning("Telegram inacessível: %s", type(erro).__name__)
+    return False
+
+
+def adquirir_trava(caminho: Path, agora: float, validade_s: int = 2400) -> bool:
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(caminho, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            criada = float(caminho.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            criada = float("-inf")  # trava ilegível: tratada como órfã
+        if agora - criada <= validade_s:
+            return False
+        log.warning("Trava órfã de %s; reassumindo", caminho)
+        caminho.write_text(str(agora), encoding="utf-8")
+        return True
+    with os.fdopen(fd, "w", encoding="utf-8") as arquivo:
+        arquivo.write(str(agora))
+    return True
+
+
+def liberar_trava(caminho: Path) -> None:
+    caminho.unlink(missing_ok=True)
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+
+
+def preparar_worktree(repo: Path, destino: Path, branch: str) -> None:
+    _git(repo, "fetch", "-q", "origin", "main")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    _git(repo, "worktree", "add", "-q", "-b", branch, str(destino), "origin/main")
+
+
+def remover_worktree(repo: Path, destino: Path, branch: str, apagar_branch: bool) -> None:
+    comandos = [("worktree", "remove", "--force", str(destino))]
+    if apagar_branch:
+        comandos.append(("branch", "-D", branch))
+    for args in comandos:
+        try:
+            _git(repo, *args)
+        except subprocess.CalledProcessError as erro:
+            log.warning("git %s falhou: %s", args[0], (erro.stderr or "").strip())
+
+
+_PEDACOS_SECRETOS = ("TOKEN", "KEY", "PASSWORD", "SECRET", "DB_")
+
+
+def ambiente_do_agente(env: Mapping[str, str]) -> dict[str, str]:
+    return {nome: valor for nome, valor in env.items()
+            if nome == "GRAFANA_SENHA" or not any(p in nome.upper() for p in _PEDACOS_SECRETOS)}
+
+
+_PERMITIDAS = ("Read,Edit,Write,Grep,Glob,Bash(curl:*),Bash(docker ps:*),Bash(docker logs:*),Bash(./mvnw:*),"
+               "Bash(git:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr create:*)")
+_PROIBIDAS = ("Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin main:*),"
+              "Bash(gh pr merge:*),Bash(ssh:*)")
+
+
+def comando_agente(claude: str) -> list[str]:
+    return [claude, "-p", "--output-format", "json", "--max-turns", "60",
+            "--allowedTools", _PERMITIDAS, "--disallowedTools", _PROIBIDAS]
+
+
+def rodar_agente(cmd: list[str], prompt: str, cwd: Path, env: dict, caminho_log: Path,
+                 timeout_s: int = 1800) -> str:
+    caminho_log.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        feito = subprocess.run(cmd, input=prompt, cwd=cwd, env=env, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        caminho_log.write_text(f"Agente parado: tempo esgotado ({timeout_s}s).\n", encoding="utf-8")
+        return ""
+    except OSError as erro:
+        caminho_log.write_text(f"Agente não iniciou: {type(erro).__name__}: {erro}\n", encoding="utf-8")
+        return ""
+    caminho_log.write_text(
+        f"código de saída: {feito.returncode}\n\n## stdout\n{feito.stdout}\n\n## stderr\n{feito.stderr}\n",
+        encoding="utf-8")
+    return feito.stdout
