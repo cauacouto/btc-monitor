@@ -1,0 +1,22 @@
+# Alertas de operação vão pelo bot de dev, separados dos alertas de mercado do bot de produção.
+# Token e chat vêm do ambiente (Doppler): nada de segredo neste arquivo.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: telegram-ops
+    receivers:
+      - uid: telegram-ops
+        type: telegram
+        settings:
+          bottoken: $OPS_TELEGRAM_BOT_TOKEN
+          chatid: $OPS_TELEGRAM_CHAT_ID
+        disableResolveMessage: false
+
+policies:
+  - orgId: 1
+    receiver: telegram-ops
+    group_by: [alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 6h

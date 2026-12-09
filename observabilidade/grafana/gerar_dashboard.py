@@ -95,7 +95,7 @@ painel("timeseries", "Processamento nos consumidores Kafka (p95)", 16, 20, 8, 8,
              "(rate(spring_kafka_listener_milliseconds_bucket[5m])))", "{{messaging_kafka_consumer_group}}")],
        unidade="ms")
 painel("timeseries", "Lag dos consumidores", 0, 28, 8, 8,
-       [prom('max by (client_id) (kafka_consumer_fetch_manager_records_lag_max{topic=~"btc\\\\..*"})', "{{client_id}}")],
+       [prom('max by (client_id) (kafka_consumer_fetch_manager_records_lag_max{topic=~"btc[.].*"})', "{{client_id}}")],
        extra={"defaults": {"decimals": 0, "min": 0}},
        descricao="Mensagens esperando para serem lidas. Deve ficar perto de zero.")
 painel("timeseries", "Envios ao Telegram", 8, 28, 8, 8,

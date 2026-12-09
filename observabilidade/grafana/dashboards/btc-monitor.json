@@ -470,7 +470,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (client_id) (kafka_consumer_fetch_manager_records_lag_max{topic=~\"btc\\\\..*\"})",
+          "expr": "max by (client_id) (kafka_consumer_fetch_manager_records_lag_max{topic=~\"btc[.].*\"})",
           "range": true,
           "instant": false,
           "legendFormat": "{{client_id}}"

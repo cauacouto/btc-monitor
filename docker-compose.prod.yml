@@ -88,12 +88,83 @@ services:
       OPENROUTER_API_KEY:
       OPENROUTER_MODELO:
       BINANCE_BASE_URL:
+      # observabilidade: traces, métricas e logs para o Collector
+      OTEL_ATIVO: "true"
+      OTEL_ENDPOINT: http://otel-collector:4318
+      AMBIENTE: prd
     mem_limit: 768m
     depends_on:
       postgres:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
+    <<: *logs
+
+  # ---------- observabilidade ----------
+  # Acesso só por túnel SSH:  ssh -L 3000:localhost:3000 -L 16686:localhost:16686 ubuntu@IP_DA_VM
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.165.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./observabilidade/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    mem_limit: 256m
+    depends_on: [jaeger, prometheus, loki]
+    <<: *logs
+
+  jaeger:
+    # 2.20: última com a API v1 que o datasource do Grafana 13 usa (a 2.21 removeu).
+    # Guarda traces em memória: some o histórico de traces a cada restart do contêiner.
+    image: jaegertracing/jaeger:2.20.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16686:16686"
+    mem_limit: 512m
+    <<: *logs
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-otlp-receiver
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./observabilidade/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    mem_limit: 512m
+    <<: *logs
+
+  loki:
+    image: grafana/loki:3.7.10
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./observabilidade/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    mem_limit: 512m
+    <<: *logs
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    restart: unless-stopped
+    environment:
+      # lidos do ambiente só ao criar o contêiner (doppler run); senha conferida pelo deploy.sh
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      OPS_TELEGRAM_BOT_TOKEN:
+      OPS_TELEGRAM_CHAT_ID:
+    volumes:
+      - ./observabilidade/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observabilidade/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    mem_limit: 512m
+    depends_on: [prometheus, loki, jaeger]
     <<: *logs
 
   # Opcional. Acesso: ssh -L 8081:localhost:8081 usuario@vm  →  http://localhost:8081
@@ -113,3 +184,6 @@ services:
 volumes:
   postgres-data:
   kafka-data:
+  prometheus-data:
+  loki-data:
+  grafana-data:

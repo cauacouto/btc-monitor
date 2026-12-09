@@ -33,12 +33,21 @@
   <img src="https://img.shields.io/badge/Trivy-seguran%C3%A7a-1904DA?style=for-the-badge" alt="Trivy">
 </p>
 
+<p align="center">
+  <img src="https://img.shields.io/badge/OpenTelemetry-000000?style=for-the-badge&logo=opentelemetry&logoColor=white" alt="OpenTelemetry">
+  <img src="https://img.shields.io/badge/Jaeger-66CFE3?style=for-the-badge&logo=jaeger&logoColor=black" alt="Jaeger">
+  <img src="https://img.shields.io/badge/Prometheus-E6522C?style=for-the-badge&logo=prometheus&logoColor=white" alt="Prometheus">
+  <img src="https://img.shields.io/badge/Loki-F46800?style=for-the-badge&logo=grafana&logoColor=white" alt="Loki">
+  <img src="https://img.shields.io/badge/Grafana-F46800?style=for-the-badge&logo=grafana&logoColor=white" alt="Grafana">
+</p>
+
 ---
 
 A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas (BTC, ETH, SOL, BNB e XRP por padrão) e publica cada leitura no Kafka. A partir desse fluxo:
 
 - 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai mais de 2,5% numa janela de 60 minutos, o bot avisa no Telegram.
 - 📊 **Resumo diário às 21h (Brasília):** no fechamento do candle diário da Binance chega uma imagem com os números de cada moeda e uma análise curta escrita por IA (gpt-oss).
+- 🔭 **Observabilidade:** cada coleta vira um trace que atravessa o Kafka até o Telegram (Jaeger), com métricas de negócio, logs ligados aos traces e alertas de operação no Grafana.
 - 💸 **Custo zero:** roda numa VM *Always Free* da Oracle, com provedores de IA gratuitos e roteamento entre eles se um cair.
 
 > Projeto de estudo e portfólio. Não é recomendação de investimento.
@@ -117,6 +126,40 @@ queda  = (atual − máxima da janela) × 100 ÷ máxima     →  CAIU  se ≤ �
 - **Idempotente:** o resumo de um dia é enviado uma vez só. Às 00:05, 01:05, 02:05 e 03:05 UTC o agendador tenta de novo se a primeira rodada falhou (Binance ou Telegram fora do ar). Na subida, gera o resumo de ontem se ele não existir.
 - **Uma mensagem só:** a imagem vai com o texto completo na legenda. Se o texto passar do limite do Telegram, a imagem e o texto saem em sequência. Se a imagem falhar, os números vão no texto.
 
+## Observabilidade
+
+```mermaid
+flowchart LR
+    APP["btc-monitor<br/>Spring Boot + OpenTelemetry"] -->|"OTLP"| COL["OpenTelemetry Collector"]
+    COL -->|"traces"| J["Jaeger"]
+    COL -->|"métricas"| P["Prometheus"]
+    COL -->|"logs"| L["Loki"]
+    J --> G["Grafana<br/>dashboard + alertas"]
+    P --> G
+    L --> G
+    G -->|"alertas de operação"| TG["Telegram (bot de ops)"]
+```
+
+**Um trace atravessa o fluxo inteiro.** A observação do Kafka leva o contexto do trace no header das mensagens, então a coleta, os consumidores e a chamada ao Telegram aparecem juntos no Jaeger:
+
+```
++0 ms      task scheduler.executar          coleta agendada
++11 ms     http get                         Binance
++395 ms    btc.precos send
++5563 ms   btc.precos process               DetectorMovimento
++5896 ms   btc.alertas send
++6078 ms   btc.alertas process              NotificadorTelegram
++6148 ms   http post .../bot***/sendMessage Telegram (token mascarado no span)
+```
+
+- **Métricas de negócio** (`Metricas`): coletas por resultado, preço por moeda, alertas por moeda e direção, envios ao Telegram, chamadas de IA por provedor, resumo enviado e resumo pendente. Além delas: latência da Binance, tempo nos consumidores, lag do Kafka e JVM.
+- **Logs** vão para o Loki com `trace_id` e `span_id`: no Grafana, do log de um erro se abre o trace dele, e do trace se abrem os logs.
+- **Dashboard como código** (`observabilidade/grafana/dashboards`, gerado por `gerar_dashboard.py`) com mercado, fluxo, Kafka, Telegram, IA, JVM e logs.
+- **Alertas de operação** provisionados no Grafana e enviados por um bot separado: coleta parada há 5 min, Telegram falhando, IA sem resposta, resumo do dia atrasado e consumidor Kafka atrasado.
+- **Segurança:** o token do Telegram vai na URL da API, e a convenção de observação HTTP o mascara antes de chegar a spans e métricas. Isso foi conferido nos traces, nas métricas e nos logs.
+
+A exportação vem **desligada por padrão** (`OTEL_ATIVO=false`): testes, CI e quem roda sem a stack não tentam exportar nada.
+
 ## Tópicos e eventos
 
 | Tópico | Partições | Chave | Valor | Consumidores |
@@ -183,6 +226,7 @@ Os tópicos são criados pelo próprio código (`@Bean NewTopic`). Mensagem que 
 | Segredos | Doppler (`doppler run`): nenhum arquivo de segredo no disco |
 | Testes | JUnit 5, AssertJ, Mockito, `MockRestServiceServer`, JaCoCo |
 | Qualidade e segurança | GitHub Actions, Checkstyle, Trivy, Dependabot |
+| Observabilidade | OpenTelemetry (starter do Spring Boot + appender Logback), Collector, Jaeger, Prometheus, Loki e Grafana |
 | Deploy | Docker Compose numa VM ARM Oracle Cloud Always Free |
 
 ## Decisões técnicas
@@ -200,6 +244,9 @@ Os tópicos são criados pelo próprio código (`@Bean NewTopic`). Mensagem que 
 | Token do Telegram mascarado em toda exceção | o token vai na URL, e a exceção do `RestClient` cita a URL |
 | Corpo do Telegram em buffer, com `Content-Length` | o upload *chunked* da foto com legenda longa tinha a conexão resetada |
 | `Clock` injetado em tudo que depende de horário | janela, cooldown e "ontem" ficam testáveis |
+| Observação do Kafka ligada nos templates e listeners | o trace segue no header da mensagem e o fluxo assíncrono vira um trace só |
+| OTLP para um Collector, e não direto para cada backend | a app fala um protocolo só; trocar Jaeger, Prometheus ou Loki é mudar o YAML do Collector |
+| Jaeger 2.20 | última versão com a API HTTP v1 que o datasource Jaeger do Grafana 13 usa (a 2.21 removeu) |
 | Um `KafkaTemplate` e uma factory de consumer por evento | o compilador impede publicar o objeto errado no tópico errado |
 
 ## Como rodar
@@ -244,7 +291,16 @@ doppler run -- ./mvnw spring-boot:run          # PowerShell: doppler run -- .\mv
 
 Opcional que não vai usar: **não cadastre vazio**. Um valor vazio substitui o padrão do `application.properties`.
 
-### 3. O que aparece no log
+### 3. Observabilidade (opcional)
+```bash
+docker compose --profile observabilidade up -d                   # Collector, Jaeger, Prometheus, Loki e Grafana
+OTEL_ATIVO=true doppler run -- ./mvnw spring-boot:run            # PowerShell: $env:OTEL_ATIVO="true"; doppler run -- .\mvnw.cmd spring-boot:run
+```
+- Grafana: http://localhost:3000 (anônimo só vê; `admin`/`admin` edita)
+- Jaeger: http://localhost:16686
+- Prometheus: http://localhost:9090
+
+### 4. O que aparece no log
 ```
 janela de BTCUSDT aquecida com 59 candles de 1 min
 preço coletado: PrecoColetado[simbolo=BTCUSDT, preco=91500.10000000, ...]
@@ -273,6 +329,9 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `resumo.cron` | `0 5 0-3 * * *` (UTC) | quando tentar o resumo do dia que fechou |
 | `resumo.gerar-na-subida` | `true` | gera o resumo de ontem na subida se faltar |
 | `btc.topicos.*` | `btc.precos`, `btc.variacoes`, `btc.alertas` | nomes dos tópicos |
+| `OTEL_ATIVO` (env) | `false` | liga a exportação de traces, métricas e logs |
+| `OTEL_ENDPOINT` (env) | `http://localhost:4318` | endereço OTLP/HTTP do Collector |
+| `AMBIENTE` (env) | `dev` | vira `deployment.environment.name` nos sinais |
 
 ## Testes e qualidade
 
@@ -300,7 +359,8 @@ Produção roda numa VM ARM **Oracle Cloud Always Free** com `docker-compose.pro
 - nenhuma porta aberta para a internet além do SSH; a aplicação só faz conexões de saída;
 - Kafka e Postgres só na rede interna do compose, com dados em volume;
 - segredos injetados pelo Doppler no deploy (`./scripts/deploy.sh`), sem arquivo de segredo na VM;
-- imagem multi-stage, multi-arquitetura, sem root, com as fontes para desenhar a imagem do resumo.
+- imagem multi-stage, multi-arquitetura, sem root, com as fontes para desenhar a imagem do resumo;
+- observabilidade na mesma VM, com Grafana e Jaeger acessados só por túnel SSH.
 
 Passo a passo, operação e riscos conhecidos: **[docs/deploy-oracle.md](docs/deploy-oracle.md)**.
 
@@ -309,7 +369,7 @@ Passo a passo, operação e riscos conhecidos: **[docs/deploy-oracle.md](docs/de
 ```
 src/main/java/com/example/bc_monitor
 ├── client      BinanceClient, TelegramClient, ia/ (ClienteChatCompletions)
-├── config      Kafka (producers, consumers, tópicos), Clock e @ConfigurationProperties
+├── config      Kafka (producers, consumers, tópicos), Clock, @ConfigurationProperties e ObservabilidadeConfig
 ├── consumer    AnalisadorVariacao, DetectorMovimento, NotificadorTelegram
 ├── dto         eventos (PrecoColetado, VariacaoCalculada, MovimentoRelevante) e DTOs das APIs
 ├── entity      Alerta, ResumoDiario
@@ -318,7 +378,9 @@ src/main/java/com/example/bc_monitor
 ├── repository  AlertaRepository, ResumoDiarioRepository
 ├── scheduler   coleta e resumo diário
 └── service     ColetaService, RegraMovimento, RoteadorIA, ResumoDiarioService,
-                MensagemAlerta, MensagemResumo, GraficoResumo
+                MensagemAlerta, MensagemResumo, GraficoResumo, Metricas
+
+observabilidade/   Collector, Prometheus, Loki e Grafana (datasources, dashboard e alertas como código)
 ```
 
 ## Roadmap
@@ -330,6 +392,6 @@ src/main/java/com/example/bc_monitor
 - [x] **Fase 5:** persistência com PostgreSQL, JPA e Flyway
 - [x] **Fase 6:** testes unitários e de integração no CI, com quality gates
 - [x] **Fase 7:** alertas no Telegram, resumo diário com IA e deploy na Oracle com Doppler
-- [ ] **Fase 8:** observabilidade com OpenTelemetry, Jaeger e Grafana
+- [x] **Fase 8:** observabilidade com OpenTelemetry, Jaeger, Prometheus, Loki e Grafana
 
 Depois: API REST (`GET /alertas`, `GET /resumos`), WebSocket da Binance no lugar do polling e CodeQL no CI.

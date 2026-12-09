@@ -10,6 +10,8 @@ VM Oracle A1 (Ubuntu, ARM)
     ├── app        ← imagem buildada do Dockerfile, segredos do Doppler
     ├── kafka      ← só rede interna
     ├── postgres   ← só rede interna, dados em volume
+    ├── otel-collector, prometheus, loki   ← só rede interna
+    ├── grafana, jaeger                     ← só em 127.0.0.1 (túnel SSH)
     └── kafka-ui   ← opcional, só em 127.0.0.1 (túnel SSH)
 ```
 
@@ -76,6 +78,8 @@ ambiente (`doppler run`), sem nenhum arquivo de segredo no disco da VM.
    | `OPENROUTER_API_KEY` | não | terceiro provedor de IA |
    | `GROQ_MODELO`, `CLOUDFLARE_MODELO`, `OPENROUTER_MODELO` | não | só para trocar o modelo padrão |
    | `BINANCE_BASE_URL` | não | só se a Binance bloquear o IP |
+   | `GRAFANA_ADMIN_PASSWORD` | sim | senha do usuário `admin` do Grafana: `openssl rand -base64 24` |
+   | `OPS_TELEGRAM_BOT_TOKEN`, `OPS_TELEGRAM_CHAT_ID` | não | bot que recebe os alertas de operação do Grafana (aqui, o de dev); sem eles os alertas ficam só no Grafana |
 
    **Não crie os opcionais com valor vazio**: vazio substitui o padrão do `application.properties`.
    Se não for usar, não cadastre.
@@ -128,7 +132,27 @@ No log da app devem aparecer, nesta ordem:
 Se aparecer `HTTP 451` ao falar com a Binance, o IP foi bloqueado. Cadastre no Doppler
 `BINANCE_BASE_URL=https://data-api.binance.vision` e rode o deploy de novo.
 
-## 7. Operação
+## 7. Observabilidade
+
+Traces, métricas e logs da aplicação vão para o OpenTelemetry Collector e de lá para o Jaeger, o
+Prometheus e o Loki. O Grafana junta os três. Nada disso tem porta aberta para a internet: abra um
+túnel do seu PC para a VM.
+
+```bash
+ssh -L 3000:localhost:3000 -L 16686:localhost:16686 ubuntu@IP_DA_VM
+```
+
+- **Grafana:** <http://localhost:3000>. Usuário `admin`, senha `GRAFANA_ADMIN_PASSWORD` do Doppler.
+  O dashboard *btc-monitor* já vem pronto.
+- **Jaeger:** <http://localhost:16686>. Cada coleta é um trace que atravessa o Kafka até o Telegram.
+
+Os alertas de operação (coleta parada, Telegram falhando, IA sem resposta, resumo atrasado, consumidor
+Kafka atrasado) chegam pelo bot de `OPS_TELEGRAM_*`. Retenção: métricas 15 dias, logs 7 dias. Os
+traces ficam em memória no Jaeger e somem quando o contêiner reinicia.
+
+A stack de observabilidade usa uns 1,5 GB de RAM, dentro da folga da VM de 12 GB.
+
+## 8. Operação
 
 | Tarefa | Comando |
 |---|---|

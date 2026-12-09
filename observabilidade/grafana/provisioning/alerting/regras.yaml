@@ -1,0 +1,139 @@
+# Alertas de operação, avaliados a cada minuto. Não use cifrão aqui: o Grafana interpola variáveis de ambiente.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: btc-monitor
+    folder: btc-monitor
+    interval: 1m
+    rules:
+      - uid: coleta-parada
+        title: Coleta parada
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum(increase(btc_coletas_total{resultado="sucesso"}[5m])) or vector(0)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+        for: 5m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: "Nenhuma coleta com sucesso na Binance nos últimos 5 minutos (app fora do ar, Binance bloqueada ou fora)."
+        labels:
+          servico: btc-monitor
+      - uid: telegram-falhando
+        title: Telegram falhando
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum(increase(btc_telegram_envios_total{resultado!="sucesso"}[15m])) or vector(0)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "Envios ao Telegram recusados ou com o Telegram indisponível nos últimos 15 minutos."
+        labels:
+          servico: btc-monitor
+      - uid: ia-sem-resposta
+        title: IA sem resposta
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'sum(increase(btc_ia_sem_resposta_total[1h])) or vector(0)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        for: 0s
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "Nenhum provedor de IA respondeu: o resumo saiu sem análise. Confira chaves e modelos no Doppler."
+        labels:
+          servico: btc-monitor
+      - uid: resumo-atrasado
+        title: Resumo diário atrasado
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'max(btc_resumo_pendente)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        for: 4h
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "O resumo do último dia fechado ainda não foi enviado, 4 horas depois do fechamento (21h Brasília)."
+        labels:
+          servico: btc-monitor
+      - uid: consumidor-atrasado
+        title: Consumidor Kafka atrasado
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: 'max(kafka_consumer_fetch_manager_records_lag_max{topic=~"btc[.].*"}) or vector(0)'
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [100]}
+        for: 10m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: "Mais de 100 mensagens esperando num consumidor por 10 minutos."
+        labels:
+          servico: btc-monitor
