@@ -60,8 +60,9 @@ se instalam sozinhas.
 Os segredos ficam no [Doppler](https://www.doppler.com) e entram na aplicação como variáveis de
 ambiente (`doppler run`), sem nenhum arquivo de segredo no disco da VM.
 
-1. Crie a conta (o plano gratuito basta) e um projeto `btc-monitor`. Ele já vem com as configs
-   `dev`, `stg` e `prd`.
+1. Crie a conta (o plano gratuito basta) e um projeto (aqui ele se chama `cryptobot`). Ele já vem com
+   as configs `dev`, `stg` e `prd`. **Os nomes dos segredos precisam ser exatamente os da tabela**: a
+   aplicação lê esses nomes, e o `deploy.sh` para se faltar algum obrigatório.
 2. Em **`prd`**, cadastre:
 
    | Segredo | Obrigatório | Valor |
