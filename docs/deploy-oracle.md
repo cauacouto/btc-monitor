@@ -152,6 +152,11 @@ traces ficam em memória no Jaeger e somem quando o contêiner reinicia.
 
 A stack de observabilidade usa uns 1,5 GB de RAM, dentro da folga da VM de 12 GB.
 
+**Vigia de alertas em produção.** O vigia roda no seu PC, não na VM. Com o túnel acima aberto, registre
+`.\scripts\instalar-vigia.ps1 -Ambiente prd`: ele lê os alertas pelo Grafana em `localhost:3000` com a
+senha `GRAFANA_ADMIN_PASSWORD` do Doppler `prd`. Túnel fechado = o vigia não faz nada até reabrir. O agente
+só investiga pelo Grafana e abre PR; ele nunca acessa a VM. Detalhes no README, em *Vigia de alertas*.
+
 ## 8. Operação
 
 | Tarefa | Comando |
