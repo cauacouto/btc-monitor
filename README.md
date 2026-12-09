@@ -5,7 +5,8 @@
 <h1 align="center">btc-monitor</h1>
 
 <p align="center">
-  Monitor de preço do Bitcoin orientado a eventos, com <b>Apache Kafka</b> e <b>Spring Boot</b>.
+  Monitor de criptomoedas orientado a eventos, com <b>Apache Kafka</b> e <b>Spring Boot</b>.<br>
+  Avisa no <b>Telegram</b> quando uma moeda se move forte e manda, às 21h, um <b>resumo do dia escrito por IA</b>.
 </p>
 
 <p align="center">
@@ -18,66 +19,125 @@
   <img src="https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java 21">
   <img src="https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" alt="Spring Boot 4.1.2">
   <img src="https://img.shields.io/badge/Apache%20Kafka-4.2%20KRaft-231F20?style=for-the-badge&logo=apachekafka&logoColor=white" alt="Apache Kafka">
-  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL">
+  <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17">
+  <img src="https://img.shields.io/badge/Flyway-CC0200?style=for-the-badge&logo=flyway&logoColor=white" alt="Flyway">
   <img src="https://img.shields.io/badge/Docker%20Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Compose">
-  <img src="https://img.shields.io/badge/Maven-C71A36?style=for-the-badge&logo=apachemaven&logoColor=white" alt="Maven">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Telegram%20Bot-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram Bot">
+  <img src="https://img.shields.io/badge/IA-gpt--oss%20via%20Groq-F55036?style=for-the-badge" alt="IA gpt-oss via Groq">
   <img src="https://img.shields.io/badge/Binance%20API-F0B90B?style=for-the-badge&logo=binance&logoColor=black" alt="Binance API">
-  <img src="https://img.shields.io/badge/Checkstyle-lint-4B32C3?style=for-the-badge" alt="Checkstyle">
+  <img src="https://img.shields.io/badge/Doppler-segredos-3391FF?style=for-the-badge" alt="Doppler">
+  <img src="https://img.shields.io/badge/Oracle%20Cloud-Always%20Free-F80000?style=for-the-badge&logo=oracle&logoColor=white" alt="Oracle Cloud Always Free">
+  <img src="https://img.shields.io/badge/Trivy-seguran%C3%A7a-1904DA?style=for-the-badge" alt="Trivy">
 </p>
 
 ---
 
-A cada 30 segundos a aplicação consulta o preço do BTC na Binance e publica a leitura num tópico do Kafka. Um consumidor compara cada preço com o anterior, classifica o movimento como **SUBIU** 📈, **CAIU** 📉 ou **ESTAVEL** ➖ e publica o resultado em outro tópico.
+A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas (BTC, ETH, SOL, BNB e XRP por padrão) e publica cada leitura no Kafka. A partir desse fluxo:
+
+- 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai mais de 2,5% numa janela de 60 minutos, o bot avisa no Telegram.
+- 📊 **Resumo diário às 21h (Brasília):** no fechamento do candle diário da Binance chega uma imagem com os números de cada moeda e uma análise curta escrita por IA (gpt-oss).
+- 💸 **Custo zero:** roda numa VM *Always Free* da Oracle, com provedores de IA gratuitos e roteamento entre eles se um cair.
 
 > Projeto de estudo e portfólio. Não é recomendação de investimento.
+
+<table>
+<tr>
+<td width="55%"><img src="docs/img/resumo-exemplo.png" alt="Exemplo da imagem do resumo diário"><br><sub>Imagem do resumo diário (exemplo com dados fictícios)</sub></td>
+<td>
+
+**Alerta**
+```
+📉 BTCUSDT caiu 3,12% em 60 min
+Máx. da janela: US$ 91.500,00 → agora: US$ 88.645,20
+07/12 14:32 (Brasília)
+```
+
+**Legenda do resumo**
+```
+📊 Resumo do dia 06/12/2026
+
+No período analisado, a SOL foi a moeda
+que mais se destacou, registrando alta de
++8,09% e amplitude de 11,52%...
+
+Resumo automático gerado por IA a partir
+de dados da Binance. Não é recomendação
+de investimento.
+```
+</td>
+</tr>
+</table>
 
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    B["Binance API<br/>ticker 24h"] -->|"REST a cada 30 s"| S["Scheduler<br/>+ ColetaService"]
-    S -->|"PrecoColetado<br/>chave = símbolo"| T1[("btc.precos")]
-    T1 --> A["AnalisadorVariacao<br/>KafkaListener"]
-    A -->|"VariacaoCalculada<br/>chave = símbolo"| T2[("btc.variacoes")]
-    T2 -.->|"fase 5"| DB[("PostgreSQL")]
-    DB -.-> API["API REST"]
+    B["Binance API"] -->|"ticker 24h a cada 30 s"| S["ColetaService"]
+    S -->|"PrecoColetado"| T1[("btc.precos")]
+    T1 --> A["AnalisadorVariacao"]
+    A -->|"VariacaoCalculada"| T2[("btc.variacoes")]
+    T1 --> D["DetectorMovimento<br/>janela de 60 min"]
+    D -->|"grava"| PG[("PostgreSQL")]
+    D -->|"MovimentoRelevante"| T3[("btc.alertas")]
+    T3 --> N["NotificadorTelegram"]
+    N --> TG["Telegram"]
+    C["ResumoDiarioScheduler<br/>21h Brasília"] --> R["ResumoDiarioService"]
+    B -.->|"candles 1d e 1h"| R
+    PG -.->|"alertas do dia"| R
+    R -->|"dados em JSON"| IA["RoteadorIA<br/>Groq, Cloudflare, OpenRouter"]
+    IA -->|"análise"| R
+    R -->|"imagem + texto"| TG
 ```
 
-1. **Coleta**: um `@Scheduled` com `fixedDelay` chama o `ColetaService`, que busca numa chamada só o ticker de todas as moedas configuradas na Binance pelo `BinanceClient` (`RestClient` com timeouts), converte para `PrecoColetado` e publica em `btc.precos`.
-2. **Análise**: o `AnalisadorVariacao` consome `btc.precos`, guarda o último preço de cada símbolo, calcula a variação percentual entre leituras e classifica o movimento.
-3. **Resultado**: a `VariacaoCalculada` é publicada em `btc.variacoes`, pronta para ser gravada no banco e exposta por API.
+1. **Coleta:** um `@Scheduled` chama o `ColetaService`, que busca numa chamada só o ticker de todas as moedas e publica cada uma em `btc.precos`, com o símbolo como chave.
+2. **Variação:** o `AnalisadorVariacao` compara cada preço com o anterior e publica `SUBIU`, `CAIU` ou `ESTAVEL` em `btc.variacoes`.
+3. **Alerta:** o `DetectorMovimento` mantém por moeda uma janela deslizante de 60 minutos. Quando o preço atual se afasta 2,5% da mínima ou da máxima da janela, grava o alerta no Postgres e publica em `btc.alertas`. O `NotificadorTelegram` consome o tópico e manda a mensagem.
+4. **Resumo diário:** às 00:05 UTC o `ResumoDiarioService` busca o candle diário fechado e as 24 velas de 1 hora de cada moeda, junta os alertas do dia, desenha a imagem e pede a análise à IA. O resultado vai para o Telegram e fica gravado em `resumo_diario`.
 
-## Stack
+### Regra do alerta
 
-| Camada | Tecnologia |
-|---|---|
-| Linguagem | Java 21 |
-| Framework | Spring Boot 4.1 (Spring Web, Spring for Apache Kafka, Spring Data JPA) |
-| Mensageria | Apache Kafka em modo KRaft (sem Zookeeper), um nó via Docker Compose |
-| Observação dos tópicos | Kafka UI (kafbat) |
-| Fonte de dados | Binance REST pública (`/api/v3/ticker/24hr`) |
-| Cliente HTTP | `RestClient` com `SimpleClientHttpRequestFactory` |
-| Serialização | JSON com `JacksonJsonSerializer` / `JacksonJsonDeserializer` |
-| Banco | PostgreSQL 17 com migrations no Flyway (`src/main/resources/db/migration`) |
-| Build | Maven (wrapper incluso) |
-| Qualidade | GitHub Actions + Checkstyle |
+```
+subida = (atual − mínima da janela) × 100 ÷ mínima     →  SUBIU se ≥ +2,5%
+queda  = (atual − máxima da janela) × 100 ÷ máxima     →  CAIU  se ≤ −2,5%
+(se as duas passarem do limiar, vale a maior em valor absoluto)
+```
+
+- **Cooldown por moeda e direção (60 min):** no máximo um alerta de alta e um de queda por hora para cada moeda. Ele fica no banco, então sobrevive a um restart.
+- **Reforço:** dentro do cooldown, a mesma moeda só alerta de novo se a variação dobrar (2,5% → 5% → 10%).
+- **Aquecimento:** ao subir, a janela é preenchida com os candles de 1 minuto da Binance. A aplicação não fica cega na primeira hora depois de um deploy.
+- **Leitura atrasada** (mais de 2 min, como o acúmulo depois de a app ficar fora) alimenta a janela, mas nunca vira alerta. Alerta com mais de 30 min também não é enviado ao Telegram.
+
+### Resumo diário com IA
+
+- **Os números vêm do backend e a IA só escreve a análise.** A imagem mostra preço, variação, amplitude, volume e o gráfico das 24 horas, calculados pela aplicação. A IA recebe esses dados em JSON, com instrução de não inventar números, notícias ou causas e de não recomendar compra nem venda.
+- **Roteador de provedores:** Groq → Cloudflare Workers AI → OpenRouter, todos no formato OpenAI. Modelo descontinuado (404), cota estourada (429), provedor fora do ar ou resposta vazia faz passar para o próximo. Provedor sem chave é pulado. Se nenhum responder, o resumo sai só com os números e o aviso *"Análise automática indisponível hoje"*.
+- **Idempotente:** o resumo de um dia é enviado uma vez só. Às 00:05, 01:05, 02:05 e 03:05 UTC o agendador tenta de novo se a primeira rodada falhou (Binance ou Telegram fora do ar). Na subida, gera o resumo de ontem se ele não existir.
+- **Uma mensagem só:** a imagem vai com o texto completo na legenda. Se o texto passar do limite do Telegram, a imagem e o texto saem em sequência. Se a imagem falhar, os números vão no texto.
 
 ## Tópicos e eventos
 
-| Tópico | Partições | Chave | Valor |
-|---|---|---|---|
-| `btc.precos` | 3 | símbolo (`BTCUSDT`) | `PrecoColetado` |
-| `btc.variacoes` | 3 | símbolo (`BTCUSDT`) | `VariacaoCalculada` |
+| Tópico | Partições | Chave | Valor | Consumidores |
+|---|---|---|---|---|
+| `btc.precos` | 3 | símbolo | `PrecoColetado` | `analisador-variacao`, `detector-movimento` |
+| `btc.variacoes` | 3 | símbolo | `VariacaoCalculada` | — |
+| `btc.alertas` | 3 | símbolo | `MovimentoRelevante` | `notificador-telegram` |
 
-Os tópicos são criados pelo próprio código (`@Bean NewTopic`), então nascem iguais em qualquer máquina.
+Os tópicos são criados pelo próprio código (`@Bean NewTopic`). Mensagem que não desserializa é registrada no log e pulada (`ErrorHandlingDeserializer` + `DefaultErrorHandler`), sem travar o consumidor.
+
+<details>
+<summary>Exemplos de mensagens</summary>
 
 **`btc.precos`**
 ```json
 {
   "simbolo": "BTCUSDT",
-  "preco": 64366.66000000,
-  "variacao24h": -0.303,
-  "coletadoEm": "2026-11-18T02:40:58.026269652Z"
+  "preco": 91500.10000000,
+  "variacao24h": -1.20,
+  "coletadoEm": "2026-12-07T17:32:00Z",
+  "volume24h": 1850000000.00
 }
 ```
 
@@ -85,46 +145,69 @@ Os tópicos são criados pelo próprio código (`@Bean NewTopic`), então nascem
 ```json
 {
   "simbolo": "BTCUSDT",
-  "precoAnterior": 64377.26000000,
-  "precoAtual": 64366.66000000,
-  "variacaoPercentual": -0.0165,
+  "precoAnterior": 91512.30000000,
+  "precoAtual": 91500.10000000,
+  "variacaoPercentual": -0.0133,
   "movimento": "CAIU",
-  "calculadoEm": "2026-11-18T02:40:58.026269652Z"
+  "calculadoEm": "2026-12-07T17:32:00Z"
 }
 ```
 
-### Regra de classificação
-
+**`btc.alertas`**
+```json
+{
+  "alertaId": 42,
+  "simbolo": "BTCUSDT",
+  "direcao": "CAIU",
+  "precoReferencia": 91500.00000000,
+  "precoAtual": 88645.20000000,
+  "variacaoPercentual": -3.1200,
+  "janelaMinutos": 60,
+  "detectadoEm": "2026-12-07T17:32:00Z"
+}
 ```
-variação % = (atual − anterior) × 100 ÷ anterior      (4 casas, HALF_UP)
+</details>
 
-|variação| <  limiar  →  ESTAVEL
- variação >= limiar   →  SUBIU
- variação <= −limiar  →  CAIU
-```
+## Stack
 
-O limiar padrão é **0,01%** (`btc.analise.limiar-estavel`). Ele evita que oscilações de centavos sejam classificadas como movimento.
+| Camada | Tecnologia |
+|---|---|
+| Linguagem | Java 21 |
+| Framework | Spring Boot 4.1 (Spring for Apache Kafka, Spring Data JPA, `RestClient`) |
+| Mensageria | Apache Kafka 4.2 em modo KRaft, um nó |
+| Banco | PostgreSQL 17, migrations com Flyway, Hibernate em modo `validate` |
+| Dados de mercado | Binance REST pública (`/api/v3/ticker/24hr` e `/api/v3/klines`) |
+| Notificação | Telegram Bot API (`sendMessage` e `sendPhoto`) |
+| IA | gpt-oss via Groq, Cloudflare Workers AI e OpenRouter (formato OpenAI) |
+| Imagem do resumo | Java2D, sem biblioteca externa |
+| Segredos | Doppler (`doppler run`): nenhum arquivo de segredo no disco |
+| Testes | JUnit 5, AssertJ, Mockito, `MockRestServiceServer`, JaCoCo |
+| Qualidade e segurança | GitHub Actions, Checkstyle, Trivy, Dependabot |
+| Deploy | Docker Compose numa VM ARM Oracle Cloud Always Free |
 
 ## Decisões técnicas
 
 | Decisão | Motivo |
 |---|---|
-| Chave da mensagem = símbolo | mesma chave, mesma partição: as leituras de cada moeda chegam **em ordem** ao consumidor, o que permite comparar com a anterior |
-| `fixedDelay` em vez de `fixedRate` | a próxima coleta só começa depois que a anterior termina; chamadas lentas à Binance não se acumulam |
-| `BigDecimal` para preços e percentuais | `double` arredonda (0,1 vira 0,1000000000000000055…); dinheiro parte sempre do texto da API |
-| Eventos como `record` | um evento é um fato passado: imutável, sem setters |
-| Fato bruto × derivado em tópicos separados | se a regra de análise mudar, basta reprocessar `btc.precos` |
-| `calculadoEm` = horário da coleta | reprocessar o tópico gera exatamente as mesmas variações |
-| `Clock` injetado | o horário fica controlável nos testes |
-| Um `KafkaTemplate` tipado por evento | o compilador impede publicar o objeto errado no tópico errado |
-| Falha na Binance gera `warn`, não derruba a aplicação | rede fora é passageira; a próxima coleta tenta de novo |
-| Preço zero ou resposta vazia nunca é publicado | quem consome o tópico pode confiar nos dados sem repetir a validação |
+| Chave da mensagem = símbolo | mesma chave, mesma partição: as leituras de cada moeda chegam **em ordem** |
+| Fato bruto × derivados em tópicos separados | regras novas (variação, alerta) leem o mesmo `btc.precos` sem mexer na coleta |
+| `BigDecimal` com HALF_UP em preços e percentuais | `double` arredonda, e dinheiro parte sempre do texto da API |
+| Regra do alerta numa classe pura (`RegraMovimento`) | testada sem Kafka, banco nem Spring |
+| Cooldown consultado no banco, por moeda **e direção** | sobrevive a restart e evita o vai-e-volta SUBIU/CAIU num mercado agitado |
+| IA só no resumo, alertas determinísticos | alerta precisa ser imediato e previsível; IA é lenta e pode falhar |
+| Números do backend, texto da IA | um número inventado pela IA nunca substitui o dado real |
+| `resumo_diario` gravado só depois do envio | falha de envio faz a próxima rodada tentar de novo; uma data nunca sai duas vezes |
+| Token do Telegram mascarado em toda exceção | o token vai na URL, e a exceção do `RestClient` cita a URL |
+| Corpo do Telegram em buffer, com `Content-Length` | o upload *chunked* da foto com legenda longa tinha a conexão resetada |
+| `Clock` injetado em tudo que depende de horário | janela, cooldown e "ontem" ficam testáveis |
+| Um `KafkaTemplate` e uma factory de consumer por evento | o compilador impede publicar o objeto errado no tópico errado |
 
 ## Como rodar
 
 ### Pré-requisitos
 - JDK 21
 - Docker com Docker Compose
+- Opcional: [CLI do Doppler](https://docs.doppler.com/docs/install-cli), para ler os segredos de dev
 
 ### 1. Subir Kafka, Kafka UI e PostgreSQL
 ```bash
@@ -132,78 +215,121 @@ docker compose up -d
 ```
 - Kafka: `localhost:9092`
 - Kafka UI: http://localhost:8081
-- PostgreSQL: `localhost:5432`, banco `btc_monitor` (usuário e senha `postgres`)
+- PostgreSQL: `localhost:5432`, banco `btc_monitor` (usuário e senha `postgres`, só em dev)
 
-O Flyway cria as tabelas na primeira subida da aplicação.
+As portas ficam presas a `127.0.0.1`: outra máquina da mesma rede não alcança o banco de dev. O Flyway cria as tabelas na primeira subida da aplicação.
 
-### 2. Variáveis de ambiente
-Os padrões já batem com o `docker-compose.yml`: em desenvolvimento não precisa exportar nada.
+### 2. Segredos
 
-| Variável | Padrão |
-|---|---|
-| `KAFKA_HOST` | `localhost:9092` |
-| `DB_URL` | `jdbc:postgresql://localhost:5432/btc_monitor` |
-| `DB_USER` | `postgres` |
-| `DB_PASSWORD` | `postgres` |
+Sem nenhum segredo a aplicação já roda e coleta preços, com o Telegram desligado e o resumo sem IA.
+Para ligar tudo:
 
-### 3. Executar
+**Com Doppler (recomendado)**
 ```bash
-./mvnw spring-boot:run
+doppler setup --project cryptobot --config dev
+doppler run -- ./mvnw spring-boot:run          # PowerShell: doppler run -- .\mvnw.cmd spring-boot:run
 ```
 
-No log aparece, a cada coleta:
+**Sem Doppler:** copie o `.env.example` para `.env` e preencha. A aplicação lê o `.env` sozinha (`spring.config.import`), e ele está no `.gitignore`.
+
+| Variável | Obrigatória | Para quê |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | para alertas e resumo | bot do @BotFather e o chat que recebe as mensagens |
+| `GROQ_API_KEY` | não | primeiro provedor de IA |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | não | segundo provedor de IA |
+| `OPENROUTER_API_KEY` | não | terceiro provedor de IA |
+| `GROQ_MODELO`, `CLOUDFLARE_MODELO`, `OPENROUTER_MODELO` | não | troca o modelo sem mudar código |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD`, `KAFKA_HOST` | não em dev | os padrões batem com o `docker-compose.yml` |
+| `BINANCE_BASE_URL` | não | `https://data-api.binance.vision` se a Binance bloquear o IP |
+
+Opcional que não vai usar: **não cadastre vazio**. Um valor vazio substitui o padrão do `application.properties`.
+
+### 3. O que aparece no log
 ```
-preço coletado: PrecoColetado[simbolo=BTCUSDT, preco=64366.66000000, ...]
-publicado BTCUSDT na partição 2 offset 29
-variação BTCUSDT CAIU publicada na partição 2 offset 1
+janela de BTCUSDT aquecida com 59 candles de 1 min
+preço coletado: PrecoColetado[simbolo=BTCUSDT, preco=91500.10000000, ...]
+movimento relevante: SOLUSDT SUBIU 2.6100% em 60 min (ref 140.25000000 → 143.91000000)
+alerta 8 de SOLUSDT enviado ao Telegram
+IA: resposta de groq (openai/gpt-oss-120b), 364 caracteres
+resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 ```
 
 ### Configuração
 
 | Propriedade | Padrão | Descrição |
 |---|---|---|
-| `btc.coleta.simbolos` | `BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT` | pares consultados na Binance (uma chamada para todos) |
+| `btc.coleta.simbolos` | `BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT` | pares consultados (uma chamada para todos) |
 | `btc.coleta.intervalo` | `30000` | intervalo entre coletas, em ms |
 | `btc.analise.limiar-estavel` | `0.01` | variação mínima, em %, para não ser `ESTAVEL` |
-| `btc.topicos.precos` | `btc.precos` | tópico das leituras |
-| `btc.topicos.variacoes` | `btc.variacoes` | tópico das variações |
-| `binance.base-url` | `https://api.binance.com` | URL base da API |
+| `btc.alerta.janela-minutos` | `60` | tamanho da janela deslizante |
+| `btc.alerta.limiar-percentual` | `2.5` | variação contra a mínima/máxima da janela que vira alerta |
+| `btc.alerta.cooldown-minutos` | `60` | tempo sem novo alerta da mesma moeda na mesma direção |
+| `btc.alerta.multiplicador-reforco` | `2` | dentro do cooldown, só alerta de novo se a variação multiplicar por isso |
+| `btc.alerta.atraso-maximo-segundos` | `120` | leitura mais velha que isso não gera alerta |
+| `telegram.enabled` | `true` | desliga o envio de propósito |
+| `telegram.idade-maxima-alerta-minutos` | `30` | alerta mais velho que isso não é enviado |
+| `ia.provedores[n].*` | Groq, Cloudflare, OpenRouter | ordem, URL, chave e modelo de cada provedor |
+| `ia.timeout-segundos` / `ia.max-tokens` | `30` / `2000` | limites de cada chamada à IA |
+| `resumo.cron` | `0 5 0-3 * * *` (UTC) | quando tentar o resumo do dia que fechou |
+| `resumo.gerar-na-subida` | `true` | gera o resumo de ontem na subida se faltar |
+| `btc.topicos.*` | `btc.precos`, `btc.variacoes`, `btc.alertas` | nomes dos tópicos |
 
-## Qualidade
+## Testes e qualidade
 
-A pipeline de CI (GitHub Actions) roda a cada push na `main` e em todo pull request:
-
-| Job | O que verifica |
-|---|---|
-| **Lint (Checkstyle)** | nomes fora do padrão Java, imports não usados, `catch` vazio, `if` sem chaves, tabs. Regras de espaçamento aparecem como aviso e serão promovidas a erro aos poucos |
-| **Build** | compila e empacota o projeto |
-
-Para rodar o lint localmente (o mesmo da pipeline):
 ```bash
-./mvnw checkstyle:check
+./mvnw verify                                                 # lint + unitários + cobertura mínima
+./mvnw test -Dgroups=integracao -Dtestes.excluidos=nenhum     # integração: precisa do docker compose up
+doppler run -- ./mvnw test -Dtest=ProvedoresIaManualIT        # chama os provedores de IA de verdade
 ```
+
+Todo pull request passa por quatro **quality gates**, e a `main` só aceita merge com os quatro verdes:
+
+| Gate | O que barra |
+|---|---|
+| **Lint (Checkstyle)** | qualquer violação: nomes, imports, `catch` vazio, `if` sem chaves, espaçamento, linha longa |
+| **Testes unitários e cobertura** | teste falhando, ou cobertura das regras de negócio abaixo de **80% das linhas e 70% dos ramos** (JaCoCo) |
+| **Integração** | a aplicação inteira não sobe contra Postgres e Kafka reais (service containers do Actions): migrations, entidades e ligação dos beans |
+| **Segurança (Trivy)** | vulnerabilidade HIGH/CRITICAL com correção disponível nas bibliotecas do jar, ou segredo no código. O `trivy-secret.yaml` cobre os formatos de token do Telegram, Groq e OpenRouter. Os achados aparecem como anotação no PR |
+
+Além disso: Dependabot (atualizações e correções de segurança), *push protection* de segredos do GitHub e uma regra que impede *force push* e exclusão da `main`.
+
+## Deploy
+
+Produção roda numa VM ARM **Oracle Cloud Always Free** com `docker-compose.prod.yml`:
+
+- nenhuma porta aberta para a internet além do SSH; a aplicação só faz conexões de saída;
+- Kafka e Postgres só na rede interna do compose, com dados em volume;
+- segredos injetados pelo Doppler no deploy (`./scripts/deploy.sh`), sem arquivo de segredo na VM;
+- imagem multi-stage, multi-arquitetura, sem root, com as fontes para desenhar a imagem do resumo.
+
+Passo a passo, operação e riscos conhecidos: **[docs/deploy-oracle.md](docs/deploy-oracle.md)**.
 
 ## Estrutura
 
 ```
 src/main/java/com/example/bc_monitor
-├── client      BinanceClient (RestClient + timeouts)
-├── config      Kafka (producer, consumer, tópicos) e Clock
-├── consumer    AnalisadorVariacao (@KafkaListener)
-├── dto         PrecoColetado, VariacaoCalculada, BinanceTicker24h
+├── client      BinanceClient, TelegramClient, ia/ (ClienteChatCompletions)
+├── config      Kafka (producers, consumers, tópicos), Clock e @ConfigurationProperties
+├── consumer    AnalisadorVariacao, DetectorMovimento, NotificadorTelegram
+├── dto         eventos (PrecoColetado, VariacaoCalculada, MovimentoRelevante) e DTOs das APIs
+├── entity      Alerta, ResumoDiario
 ├── enums       Movimento
-├── producer    PrecoProducer, VariacaoProducer
-├── scheduler   coleta agendada
-└── service     ColetaService
+├── producer    PrecoProducer, VariacaoProducer, AlertaProducer
+├── repository  AlertaRepository, ResumoDiarioRepository
+├── scheduler   coleta e resumo diário
+└── service     ColetaService, RegraMovimento, RoteadorIA, ResumoDiarioService,
+                MensagemAlerta, MensagemResumo, GraficoResumo
 ```
 
 ## Roadmap
 
-- [x] **Fase 1** — Infraestrutura: projeto, Docker Compose (Kafka KRaft + Kafka UI), tópicos como código
-- [x] **Fase 2** — Coleta: client da Binance, service, scheduler e tratamento de falhas
-- [x] **Fase 3** — Produção: publicação em `btc.precos`
-- [x] **Fase 4** — Análise: consumidor, cálculo e classificação, publicação em `btc.variacoes`
-- [ ] **Fase 5** — Persistência e API: PostgreSQL com JPA e Flyway, `GET /precos/ultimo` e `GET /variacoes`
-- [ ] **Fase 6** — Testes: unitários da classificação e integração com Kafka real (Testcontainers)
+- [x] **Fase 1:** infraestrutura com Docker Compose (Kafka KRaft + Kafka UI) e tópicos como código
+- [x] **Fase 2:** coleta na Binance, com client, service, scheduler e tratamento de falhas
+- [x] **Fase 3:** publicação em `btc.precos`
+- [x] **Fase 4:** análise de variação e publicação em `btc.variacoes`
+- [x] **Fase 5:** persistência com PostgreSQL, JPA e Flyway
+- [x] **Fase 6:** testes unitários e de integração no CI, com quality gates
+- [x] **Fase 7:** alertas no Telegram, resumo diário com IA e deploy na Oracle com Doppler
+- [ ] **Fase 8:** observabilidade com OpenTelemetry, Jaeger e Grafana
 
-Depois da v1: WebSocket da Binance no lugar do polling, outros pares de moedas, observabilidade (OpenTelemetry + Grafana) e alertas.
+Depois: API REST (`GET /alertas`, `GET /resumos`), WebSocket da Binance no lugar do polling e CodeQL no CI.
