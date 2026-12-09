@@ -1,5 +1,7 @@
 package com.example.bc_monitor.consumer;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import com.example.bc_monitor.service.Metricas;
 import com.example.bc_monitor.client.BinanceClient;
 import com.example.bc_monitor.config.AlertaProperties;
 import com.example.bc_monitor.dto.BinanceKline;
@@ -43,8 +45,9 @@ class DetectorMovimentoTest {
     private final AlertaRepository repositorio = mock(AlertaRepository.class);
     private final AlertaProducer producer = mock(AlertaProducer.class);
     private final BinanceClient binance = mock(BinanceClient.class);
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final DetectorMovimento detector = new DetectorMovimento(props, repositorio, producer, binance,
-            Clock.fixed(AGORA, ZoneOffset.UTC), List.of(BTC));
+            Clock.fixed(AGORA, ZoneOffset.UTC), List.of(BTC), new Metricas(registry));
 
     @BeforeEach
     void preparar() {
@@ -72,6 +75,7 @@ class DetectorMovimentoTest {
         assertThat(alerta.precoReferencia()).isEqualByComparingTo("100");
         assertThat(alerta.variacaoPercentual()).isEqualByComparingTo("3.0000");
         verify(repositorio).save(any(Alerta.class));
+        assertThat(registry.counter("btc.alertas", "simbolo", BTC, "direcao", "SUBIU").count()).isEqualTo(1);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.example.bc_monitor.service;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.example.bc_monitor.client.BinanceClient;
 import com.example.bc_monitor.client.TelegramClient;
 import com.example.bc_monitor.client.TelegramClient.TelegramIndisponivelException;
@@ -50,9 +51,11 @@ class ResumoDiarioServiceTest {
     private final RoteadorIA roteador = mock(RoteadorIA.class);
     private final TelegramClient telegram = mock(TelegramClient.class);
 
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
     private ResumoDiarioService service(Instant agora) {
         return new ResumoDiarioService(binance, alertas, resumos, roteador, telegram,
-                Clock.fixed(agora, ZoneOffset.UTC), List.of("BTCUSDT", "ETHUSDT"));
+                Clock.fixed(agora, ZoneOffset.UTC), List.of("BTCUSDT", "ETHUSDT"), new Metricas(registry));
     }
 
     private ResumoDiarioService service() {
@@ -117,6 +120,7 @@ class ResumoDiarioServiceTest {
                 .doesNotContain("🟢");
         ResumoDiario resumo = resumoGravado();
         assertThat(resumo.getData()).isEqualTo(DIA);
+        assertThat(registry.counter("btc.resumos", "resultado", Metricas.ENVIADO).count()).isEqualTo(1);
         assertThat(resumo.getProvedor()).isEqualTo("groq");
         assertThat(resumo.getEnviadoEm()).isNotNull();
     }

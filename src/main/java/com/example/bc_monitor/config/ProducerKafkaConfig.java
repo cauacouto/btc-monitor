@@ -27,7 +27,7 @@ public class ProducerKafkaConfig {
     @Bean
     public KafkaTemplate<String, PrecoColetado> kafkaTemplate(
             ProducerFactory<String, PrecoColetado> producerFactory) {
-        return new KafkaTemplate<>(producerFactory);
+        return comObservacao(new KafkaTemplate<>(producerFactory));
     }
 
     @Bean
@@ -39,7 +39,7 @@ public class ProducerKafkaConfig {
     @Bean
     public KafkaTemplate<String, VariacaoCalculada> kafkaTemplateVariacao(
             ProducerFactory<String, VariacaoCalculada> producerFactoryVariacao) {
-        return new KafkaTemplate<>(producerFactoryVariacao);
+        return comObservacao(new KafkaTemplate<>(producerFactoryVariacao));
     }
 
     @Bean
@@ -51,7 +51,13 @@ public class ProducerKafkaConfig {
     @Bean
     public KafkaTemplate<String, MovimentoRelevante> kafkaTemplateAlerta(
             ProducerFactory<String, MovimentoRelevante> producerFactoryAlerta) {
-        return new KafkaTemplate<>(producerFactoryAlerta);
+        return comObservacao(new KafkaTemplate<>(producerFactoryAlerta));
+    }
+
+    /** Observação ligada: o trace atual viaja no header da mensagem e continua no consumidor. */
+    private static <T> KafkaTemplate<String, T> comObservacao(KafkaTemplate<String, T> template) {
+        template.setObservationEnabled(true);
+        return template;
     }
 
     private Map<String, Object> configsComuns(String bootstrapAddress) {

@@ -22,14 +22,16 @@ public class ColetaService {
     private final Clock clock;
     private final List<String> simbolos;
     private final PrecoProducer precoProducer;
+    private final Metricas metricas;
 
     public ColetaService(BinanceClient binanceClient, Clock clock,
                          @Value("${btc.coleta.simbolos}") List<String> simbolos,
-                         PrecoProducer precoProducer) {
+                         PrecoProducer precoProducer, Metricas metricas) {
         this.binanceClient = binanceClient;
         this.clock = clock;
         this.simbolos = List.copyOf(simbolos);
         this.precoProducer = precoProducer;
+        this.metricas = metricas;
     }
 
     public void coletar() {
@@ -38,11 +40,13 @@ public class ColetaService {
             tickers = binanceClient.buscarTickers(simbolos);
         } catch (RestClientException e) {
             log.warn("falha ao coletar {}: {}", simbolos, e.getMessage());
+            metricas.coleta(Metricas.FALHA);
             return;
         }
 
         if (tickers.isEmpty()) {
             log.warn("binance respondeu sem corpo para {}", simbolos);
+            metricas.coleta(Metricas.VAZIA);
             return;
         }
 
@@ -51,6 +55,7 @@ public class ColetaService {
         for (BinanceTicker24h ticker : tickers) {
             publicar(ticker, coletadoEm);
         }
+        metricas.coleta(Metricas.SUCESSO);
     }
 
     private void publicar(BinanceTicker24h ticker, Instant coletadoEm) {
@@ -73,6 +78,7 @@ public class ColetaService {
             }
 
             log.info("preço coletado: {}", preco);
+            metricas.preco(preco.simbolo(), preco.preco());
             precoProducer.publicar(preco);
         } catch (NumberFormatException e) {
             // um ticker malformado não impede a publicação dos outros

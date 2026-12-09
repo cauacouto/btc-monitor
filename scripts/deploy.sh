@@ -19,7 +19,7 @@ fi
 # para antes de subir se faltar algum segredo obrigatório
 $COM_SEGREDOS sh -c '
 falta=""
-for v in DB_USER DB_PASSWORD TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+for v in DB_USER DB_PASSWORD TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID GRAFANA_ADMIN_PASSWORD; do
     eval "[ -n \"\${$v:-}\" ]" || falta="$falta $v"
 done
 [ -z "$falta" ] || { echo "faltam segredos:$falta"; exit 1; }

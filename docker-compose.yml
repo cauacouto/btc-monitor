@@ -54,5 +54,67 @@ services:
       timeout: 3s
       retries: 10
 
+  # ---------- observabilidade (opcional): docker compose --profile observabilidade up -d ----------
+  # app local com OTEL_ATIVO=true manda tudo para o collector em localhost:4318
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.165.0
+    profiles: [observabilidade]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./observabilidade/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "127.0.0.1:4318:4318"
+    depends_on: [jaeger, prometheus, loki]
+
+  jaeger:
+    # 2.20 é a última com a API HTTP v1 (/api/services), que o datasource Jaeger do Grafana 13 usa;
+    # a 2.21 removeu. Subir quando o Grafana passar a usar a API v3.
+    image: jaegertracing/jaeger:2.20.0
+    profiles: [observabilidade]
+    ports:
+      - "127.0.0.1:16686:16686"
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [observabilidade]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-otlp-receiver
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./observabilidade/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  loki:
+    image: grafana/loki:3.7.10
+    profiles: [observabilidade]
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ./observabilidade/loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    profiles: [observabilidade]
+    environment:
+      # dev: anônimo só vê; para editar, login admin / admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # alertas de operação pelo bot de dev (vazio = alertas sem destino)
+      OPS_TELEGRAM_BOT_TOKEN: ${OPS_TELEGRAM_BOT_TOKEN:-}
+      OPS_TELEGRAM_CHAT_ID: ${OPS_TELEGRAM_CHAT_ID:-}
+    volumes:
+      - ./observabilidade/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observabilidade/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [prometheus, loki, jaeger]
+
 volumes:
   postgres-data:
+  prometheus-data:
+  loki-data:
+  grafana-data:

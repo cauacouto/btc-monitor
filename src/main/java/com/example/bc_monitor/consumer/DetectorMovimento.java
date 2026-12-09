@@ -8,6 +8,7 @@ import com.example.bc_monitor.dto.PrecoColetado;
 import com.example.bc_monitor.entity.Alerta;
 import com.example.bc_monitor.producer.AlertaProducer;
 import com.example.bc_monitor.repository.AlertaRepository;
+import com.example.bc_monitor.service.Metricas;
 import com.example.bc_monitor.service.RegraMovimento;
 import com.example.bc_monitor.service.RegraMovimento.Avaliacao;
 import jakarta.annotation.PostConstruct;
@@ -47,16 +48,18 @@ public class DetectorMovimento {
     private final BinanceClient binanceClient;
     private final Clock clock;
     private final List<String> simbolos;
+    private final Metricas metricas;
 
     public DetectorMovimento(AlertaProperties propriedades, AlertaRepository alertaRepository,
                              AlertaProducer alertaProducer, BinanceClient binanceClient, Clock clock,
-                             @Value("${btc.coleta.simbolos}") List<String> simbolos) {
+                             @Value("${btc.coleta.simbolos}") List<String> simbolos, Metricas metricas) {
         this.propriedades = propriedades;
         this.alertaRepository = alertaRepository;
         this.alertaProducer = alertaProducer;
         this.binanceClient = binanceClient;
         this.clock = clock;
         this.simbolos = List.copyOf(simbolos);
+        this.metricas = metricas;
     }
 
     /**
@@ -131,6 +134,7 @@ public class DetectorMovimento {
                 preco.coletadoEm()
         ));
 
+        metricas.alerta(alerta.getSimbolo(), alerta.getDirecao());
         log.info("movimento relevante: {} {} {}% em {} min (ref {} → {})",
                 alerta.getSimbolo(), alerta.getDirecao(), alerta.getVariacaoPercentual(),
                 alerta.getJanelaMinutos(), alerta.getPrecoReferencia(), alerta.getPrecoAtual());
