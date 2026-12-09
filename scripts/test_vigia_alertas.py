@@ -4,13 +4,16 @@ Nenhum teste fala com o Grafana ou o Telegram reais.
 """
 
 import json
+import logging
 import os
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -25,7 +28,9 @@ from vigia_alertas import (
     comando_agente,
     enviar_telegram,
     liberar_trava,
+    montar_prompt,
     preparar_worktree,
+    principal,
     remover_worktree,
     rodar_agente,
     disparos_ativos,
@@ -286,6 +291,106 @@ class IntegracoesTest(unittest.TestCase):
             remover_worktree(repo, destino, "fix/alerta-x", apagar_branch=True)
             self.assertFalse(destino.exists())
             self.assertEqual(git("branch", "--list", "fix/alerta-x", cwd=repo).strip(), "")
+
+
+SAIDA_PR = saida_claude('{"acao": "pr", "causa": "regex errada", "pr": "https://github.com/a/b/pull/9", '
+                        '"proximo_passo": "revisar"}')
+
+
+class PrincipalTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.env = {"VIGIA_DIR": str(self.dir), "OPS_TELEGRAM_BOT_TOKEN": "TOKEN-FALSO",
+                    "OPS_TELEGRAM_CHAT_ID": "-100", "PATH": os.environ.get("PATH", "")}
+        self.mocks = {}
+        padroes = {"buscar_alertas": [ALERTA], "preparar_worktree": None, "remover_worktree": None,
+                   "rodar_agente": SAIDA_PR, "enviar_telegram": True}
+        for nome, retorno in padroes.items():
+            p = mock.patch(f"vigia_alertas.{nome}", return_value=retorno)
+            self.mocks[nome] = p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch("vigia_alertas.shutil.which", return_value="claude")
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(lambda: logging.getLogger("vigia").handlers.clear())
+
+    def rodar(self, *argv):
+        return principal(list(argv), self.env, lambda: datetime(2026, 12, 9, 3, 0, tzinfo=timezone.utc))
+
+    def test_montar_prompt_troca_marcadores(self):
+        [d] = disparos_ativos([ALERTA])
+        p = montar_prompt("{{AMBIENTE}} {{GRAFANA_URL}} {{BRANCH}} {{REGRA_UID}}\n{{ALERTA_JSON}}", d, "dev",
+                          "http://127.0.0.1:3000", "fix/alerta-coleta-parada-x")
+        self.assertNotIn("{{", p)
+        self.assertTrue(p.startswith("dev http://127.0.0.1:3000 fix/alerta-coleta-parada-x coleta-parada\n"))
+        self.assertIn('"fingerprint": "bd928579bb9038a7"', p)
+        self.assertIn("últimos", p)
+
+    def test_prompt_tem_regras_obrigatorias(self):
+        texto = (Path(__file__).parent / "vigia-alertas.prompt.md").read_text(encoding="utf-8")
+        for trecho in ["gh pr merge", "main", "pr_existente", "sem_pr", "noreply", "{{ALERTA_JSON}}",
+                       "{{BRANCH}}", "{{REGRA_UID}}", "{{GRAFANA_URL}}", "{{AMBIENTE}}"]:
+            self.assertIn(trecho, texto)
+
+    def test_principal_sem_telegram_devolve_2(self):
+        del self.env["OPS_TELEGRAM_CHAT_ID"]
+        self.assertEqual(self.rodar(), 2)
+        self.mocks["buscar_alertas"].assert_not_called()
+
+    def test_principal_prd_sem_senha_devolve_2(self):
+        self.assertEqual(self.rodar("--ambiente", "prd"), 2)
+        self.mocks["buscar_alertas"].assert_not_called()
+
+    def test_principal_grafana_fora_nao_envia_nem_marca(self):
+        self.mocks["buscar_alertas"].side_effect = GrafanaIndisponivel("fora")
+        self.assertEqual(self.rodar(), 0)
+        self.mocks["enviar_telegram"].assert_not_called()
+        self.assertFalse((self.dir / "estado.json").exists())
+
+    def test_principal_trata_um_disparo_e_marca(self):
+        self.assertEqual(self.rodar(), 0)
+        self.mocks["buscar_alertas"].assert_called_once_with("http://127.0.0.1:3000", "admin", "admin")
+        token, chat, texto = self.mocks["enviar_telegram"].call_args.args
+        self.assertEqual((token, chat), ("TOKEN-FALSO", "-100"))
+        self.assertIn("PR aberto: https://github.com/a/b/pull/9", texto)
+        self.assertIn("bd928579bb9038a7@2026-12-09T02:56:20.000Z", carregar_estado(self.dir / "estado.json"))
+        self.assertFalse(self.mocks["remover_worktree"].call_args.kwargs["apagar_branch"])
+        cmd, prompt, cwd, env_agente, caminho_log = self.mocks["rodar_agente"].call_args.args
+        self.assertNotIn("OPS_TELEGRAM_BOT_TOKEN", env_agente)
+        self.assertEqual((env_agente["GRAFANA_SENHA"], env_agente["VIGIA_AMBIENTE"]), ("admin", "dev"))
+        self.assertIn("fix/alerta-coleta-parada-20261209-0000", prompt)
+        self.assertFalse((self.dir / "vigia.lock").exists())
+
+        self.assertEqual(self.rodar(), 0)
+        self.mocks["rodar_agente"].assert_called_once()
+
+    def test_principal_agente_falha_envia_e_marca(self):
+        self.mocks["rodar_agente"].return_value = ""
+        self.assertEqual(self.rodar(), 0)
+        self.assertIn("Investigação falhou", self.mocks["enviar_telegram"].call_args.args[2])
+        self.assertEqual(len(carregar_estado(self.dir / "estado.json")), 1)
+        self.assertTrue(self.mocks["remover_worktree"].call_args.kwargs["apagar_branch"])
+
+    def test_principal_erro_inesperado_avisa_marca_e_devolve_1(self):
+        self.mocks["preparar_worktree"].side_effect = subprocess.CalledProcessError(128, "git")
+        self.assertEqual(self.rodar(), 1)
+        self.assertIn("Erro no vigia: CalledProcessError", self.mocks["enviar_telegram"].call_args.args[2])
+        self.assertEqual(len(carregar_estado(self.dir / "estado.json")), 1)
+        self.assertFalse((self.dir / "vigia.lock").exists())
+
+    def test_principal_trava_ocupada_nao_roda(self):
+        (self.dir / "vigia.lock").write_text(str(time.time()), encoding="utf-8")
+        self.assertEqual(self.rodar(), 0)
+        self.mocks["rodar_agente"].assert_not_called()
+
+    def test_principal_prd_usa_senha_do_doppler(self):
+        self.env["GRAFANA_ADMIN_PASSWORD"] = "senha-prd"
+        self.env["GRAFANA_URL"] = "http://127.0.0.1:3001"
+        self.assertEqual(self.rodar("--ambiente", "prd"), 0)
+        self.mocks["buscar_alertas"].assert_called_once_with("http://127.0.0.1:3001", "admin", "senha-prd")
+        self.assertIn("(prd)", self.mocks["enviar_telegram"].call_args.args[2])
 
 
 if __name__ == "__main__":

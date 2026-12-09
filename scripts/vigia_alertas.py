@@ -7,16 +7,21 @@ Só biblioteca padrão. Desenho: docs/superpowers/specs/2026-12-09-vigia-alertas
 
 from __future__ import annotations
 
+import argparse
 import base64
 import json
 import logging
+import logging.handlers
 import os
 import re
+import shutil
 import subprocess
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -263,3 +268,120 @@ def rodar_agente(cmd: list[str], prompt: str, cwd: Path, env: dict, caminho_log:
         f"código de saída: {feito.returncode}\n\n## stdout\n{feito.stdout}\n\n## stderr\n{feito.stderr}\n",
         encoding="utf-8")
     return feito.stdout
+
+
+# ---------------------------------------------------------------- orquestração
+
+MODELO_PROMPT = Path(__file__).resolve().parent / "vigia-alertas.prompt.md"
+REPO = Path(__file__).resolve().parent.parent
+
+
+def montar_prompt(modelo: str, d: Disparo, ambiente: str, grafana_url: str, branch: str) -> str:
+    trocas = {
+        "{{ALERTA_JSON}}": json.dumps(d.bruto, ensure_ascii=False, indent=2),
+        "{{AMBIENTE}}": ambiente,
+        "{{GRAFANA_URL}}": grafana_url,
+        "{{BRANCH}}": branch,
+        "{{REGRA_UID}}": d.regra_uid,
+    }
+    for marcador, valor in trocas.items():
+        modelo = modelo.replace(marcador, valor)
+    return modelo
+
+
+def _configurar_log(vigia_dir: Path) -> None:
+    vigia_dir.mkdir(parents=True, exist_ok=True)
+    for handler in list(log.handlers):
+        log.removeHandler(handler)
+        handler.close()
+    handler = logging.handlers.RotatingFileHandler(vigia_dir / "vigia.log", maxBytes=1_000_000, backupCount=3,
+                                                   encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+
+
+def _investigar(d: Disparo, ambiente: str, env: Mapping[str, str], grafana: tuple[str, str, str],
+                vigia_dir: Path, agora: datetime) -> Resultado:
+    url, usuario, senha = grafana
+    branch = nome_branch(d, agora)
+    pasta = branch.replace("/", "_")
+    destino = vigia_dir / "trabalho" / pasta
+    caminho_log = vigia_dir / "logs" / f"{pasta}.log"
+    claude = shutil.which("claude")
+    if not claude:
+        return Resultado("falha", "Claude Code não encontrado no PATH.", None, "Instale/logue o Claude Code.")
+    preparar_worktree(REPO, destino, branch)
+    r = Resultado("falha", "Investigação interrompida.", None, f"Veja o log: {caminho_log}")
+    try:
+        prompt = montar_prompt(MODELO_PROMPT.read_text(encoding="utf-8"), d, ambiente, url, branch)
+        env_agente = ambiente_do_agente({**env, "GRAFANA_URL": url, "GRAFANA_USUARIO": usuario,
+                                         "GRAFANA_SENHA": senha, "VIGIA_AMBIENTE": ambiente})
+        log.info("Investigando %s na branch %s", d.chave, branch)
+        r = ler_resultado(rodar_agente(comando_agente(claude), prompt, destino, env_agente, caminho_log),
+                          str(caminho_log))
+        return r
+    finally:
+        remover_worktree(REPO, destino, branch, apagar_branch=r.acao != "pr")
+
+
+def principal(argv: list[str] | None = None, env: Mapping[str, str] = os.environ,
+              agora: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> int:
+    ambiente = _ler_args(argv).ambiente
+    vigia_dir = Path(env.get("VIGIA_DIR") or Path(env.get("LOCALAPPDATA", Path.home())) / "btc-monitor" / "vigia")
+    _configurar_log(vigia_dir)
+
+    token, chat = env.get("OPS_TELEGRAM_BOT_TOKEN"), env.get("OPS_TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        log.error("OPS_TELEGRAM_BOT_TOKEN/OPS_TELEGRAM_CHAT_ID ausentes (rode sob doppler run)")
+        return 2
+    url = env.get("GRAFANA_URL", "http://127.0.0.1:3000")
+    usuario = env.get("GRAFANA_USUARIO", "admin")
+    senha = env.get("GRAFANA_SENHA") or env.get("GRAFANA_ADMIN_PASSWORD") or ("admin" if ambiente == "dev" else "")
+    if not senha:
+        log.error("Sem senha do Grafana para %s (GRAFANA_SENHA ou GRAFANA_ADMIN_PASSWORD)", ambiente)
+        return 2
+
+    try:
+        alertas = buscar_alertas(url, usuario, senha)
+    except GrafanaIndisponivel as erro:
+        log.info("%s; nada a fazer", erro)
+        return 0
+    caminho_estado = vigia_dir / "estado.json"
+    tratados = carregar_estado(caminho_estado)
+    d = escolher_novo(disparos_ativos(alertas), tratados)
+    if d is None:
+        log.info("Nenhum disparo novo (%d alertas ativos)", len(alertas))
+        return 0
+    trava = vigia_dir / "vigia.lock"
+    if not adquirir_trava(trava, time.time()):
+        log.info("Outra investigação em andamento; %s fica para a próxima", d.chave)
+        return 0
+
+    codigo = 0
+    try:
+        try:
+            r = _investigar(d, ambiente, env, (url, usuario, senha), vigia_dir, agora())
+        except Exception as erro:  # noqa: BLE001 — qualquer erro vira aviso no Telegram
+            log.exception("Erro investigando %s", d.chave)
+            r = Resultado("falha", f"Erro no vigia: {type(erro).__name__}", None,
+                          f"Veja {vigia_dir / 'vigia.log'}")
+            codigo = 1
+        if not enviar_telegram(token, chat, montar_mensagem(d, ambiente, r)):
+            log.error("Diagnóstico de %s não chegou ao Telegram: %s", d.chave, r)
+        tratados.add(d.chave)
+        salvar_estado(caminho_estado, tratados)
+        log.info("Disparo %s tratado: %s", d.chave, r.acao)
+    finally:
+        liberar_trava(trava)
+    return codigo
+
+
+def _ler_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Vigia de alertas do btc-monitor")
+    parser.add_argument("--ambiente", choices=["dev", "prd"], default="dev")
+    return parser.parse_args(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(principal())
