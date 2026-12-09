@@ -1,0 +1,6 @@
+# Métricas chegam por OTLP (o Collector empurra em /api/v1/otlp); não há scrape.
+otlp:
+  # viram labels nas séries, para filtrar por serviço e ambiente
+  promote_resource_attributes:
+    - service.name
+    - deployment.environment.name
