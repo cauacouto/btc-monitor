@@ -119,6 +119,14 @@ class NucleoTest(unittest.TestCase):
         r = ler_resultado(saida_claude(texto), "C:/x.log")
         self.assertEqual((r.acao, r.causa, r.pr), ("sem_pr", "app desligado", None))
 
+    def test_ler_resultado_com_chaves_na_causa(self):
+        texto = ('Consulta: rate(btc_coletas_total{resultado="sucesso"}[5m])\n'
+                 '{"acao": "pr", "causa": "regex {service_name=\\"bc-monitor\\"} errada", '
+                 '"pr": "https://github.com/a/b/pull/9", "proximo_passo": "revisar"}')
+        r = ler_resultado(saida_claude(texto), "C:/x.log")
+        self.assertEqual((r.acao, r.pr), ("pr", "https://github.com/a/b/pull/9"))
+        self.assertIn('{service_name="bc-monitor"}', r.causa)
+
     def test_ler_resultado_saida_quebrada(self):
         valido = '{"acao": "sem_pr", "causa": "c", "pr": null, "proximo_passo": "p"}'
         for saida in ["", "não é json", saida_claude(valido, is_error=True), saida_claude("nada aqui"),
@@ -230,6 +238,12 @@ class IntegracoesTest(unittest.TestCase):
         for linha in logs.output:
             self.assertNotIn("TOKEN-FALSO", linha)
 
+    def test_enviar_telegram_token_com_quebra_de_linha_nao_levanta(self):
+        with self.assertLogs("vigia", level="WARNING") as logs:
+            with ServidorFalso(200, b'{"ok": true}') as s:
+                self.assertFalse(enviar_telegram("TOKEN-FALSO\n", "-100", "x", api_base=s.url))
+        self.assertNotIn("TOKEN-FALSO", "\n".join(logs.output))
+
     def test_trava_exclusiva(self):
         with tempfile.TemporaryDirectory() as tmp:
             trava = Path(tmp) / "vigia.lock"
@@ -248,16 +262,20 @@ class IntegracoesTest(unittest.TestCase):
 
     def test_ambiente_do_agente_remove_segredos(self):
         env = {n: "x" for n in ["OPS_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN", "GROQ_API_KEY", "DB_PASSWORD",
-                                "DB_USER", "GRAFANA_ADMIN_PASSWORD", "GRAFANA_SENHA", "PATH"]}
-        self.assertEqual(set(ambiente_do_agente(env)), {"GRAFANA_SENHA", "PATH"})
+                                "DB_USER", "GRAFANA_ADMIN_PASSWORD", "GRAFANA_SENHA", "GRAFANA_TOKEN", "PATH"]}
+        self.assertEqual(set(ambiente_do_agente(env)), {"GRAFANA_TOKEN", "PATH"})
 
     def test_comando_agente_proibe_merge_e_push_na_main(self):
-        cmd = comando_agente("claude")
+        cmd = comando_agente("claude", "fix/alerta-x-20261209-0000")
         self.assertEqual(cmd[:2], ["claude", "-p"])
         proibidos = cmd[cmd.index("--disallowedTools") + 1]
         self.assertIn("Bash(gh pr merge:*)", proibidos)
-        self.assertIn("Bash(git push origin main:*)", proibidos)
-        self.assertNotIn("Bash(gh pr merge", cmd[cmd.index("--allowedTools") + 1])
+        permitidos = cmd[cmd.index("--allowedTools") + 1].split(",")
+        self.assertNotIn("Bash(git:*)", permitidos)
+        self.assertIn("Bash(git push -u origin fix/alerta-x-20261209-0000)", permitidos)
+        self.assertEqual([p for p in permitidos if p.startswith("Bash(git push")],
+                         ["Bash(git push -u origin fix/alerta-x-20261209-0000)"])
+        self.assertFalse(any("merge" in p for p in permitidos))
 
     def test_rodar_agente_devolve_stdout_e_grava_log(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -274,6 +292,24 @@ class IntegracoesTest(unittest.TestCase):
             cmd = [sys.executable, "-c", "import time; time.sleep(5)"]
             self.assertEqual(rodar_agente(cmd, "", Path(tmp), dict(os.environ), caminho_log, timeout_s=1), "")
             self.assertIn("tempo esgotado", caminho_log.read_text(encoding="utf-8"))
+
+    def test_rodar_agente_timeout_mata_os_netos(self):
+        # O filho cria um neto que herda a saída e dorme 20 s; o timeout tem de matar a árvore toda.
+        neto = "import time; time.sleep(20)"
+        filho = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {neto!r}]); time.sleep(20)"
+        with tempfile.TemporaryDirectory() as tmp:
+            inicio = time.monotonic()
+            saida = rodar_agente([sys.executable, "-c", filho], "", Path(tmp), dict(os.environ),
+                                 Path(tmp) / "d.log", timeout_s=2)
+            self.assertEqual(saida, "")
+            self.assertLess(time.monotonic() - inicio, 10)
+
+    def test_rodar_agente_timeout_guarda_saida_parcial(self):
+        cmd = [sys.executable, "-c", "import sys, time; print('pista', flush=True); time.sleep(20)"]
+        with tempfile.TemporaryDirectory() as tmp:
+            caminho_log = Path(tmp) / "d.log"
+            rodar_agente(cmd, "", Path(tmp), dict(os.environ), caminho_log, timeout_s=2)
+            self.assertIn("pista", caminho_log.read_text(encoding="utf-8"))
 
     def test_worktree_ida_e_volta(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -359,7 +395,7 @@ class PrincipalTest(unittest.TestCase):
         self.assertFalse(self.mocks["remover_worktree"].call_args.kwargs["apagar_branch"])
         cmd, prompt, cwd, env_agente, caminho_log = self.mocks["rodar_agente"].call_args.args
         self.assertNotIn("OPS_TELEGRAM_BOT_TOKEN", env_agente)
-        self.assertEqual((env_agente["GRAFANA_SENHA"], env_agente["VIGIA_AMBIENTE"]), ("admin", "dev"))
+        self.assertEqual(env_agente["VIGIA_AMBIENTE"], "dev")
         self.assertIn("fix/alerta-coleta-parada-20261209-0000", prompt)
         self.assertFalse((self.dir / "vigia.lock").exists())
 
@@ -384,6 +420,26 @@ class PrincipalTest(unittest.TestCase):
         (self.dir / "vigia.lock").write_text(str(time.time()), encoding="utf-8")
         self.assertEqual(self.rodar(), 0)
         self.mocks["rodar_agente"].assert_not_called()
+
+    def test_principal_agente_nao_recebe_senha_admin(self):
+        self.env["GRAFANA_ADMIN_PASSWORD"] = "senha-prd"
+        self.env["GRAFANA_VIGIA_TOKEN"] = "glsa_viewer"
+        self.assertEqual(self.rodar("--ambiente", "prd"), 0)
+        env_agente = self.mocks["rodar_agente"].call_args.args[3]
+        self.assertNotIn("senha-prd", env_agente.values())
+        self.assertNotIn("GRAFANA_SENHA", env_agente)
+        self.assertEqual(env_agente["GRAFANA_TOKEN"], "glsa_viewer")
+
+    def test_principal_dev_agente_sem_credencial(self):
+        self.assertEqual(self.rodar(), 0)
+        env_agente = self.mocks["rodar_agente"].call_args.args[3]
+        self.assertNotIn("GRAFANA_SENHA", env_agente)
+        self.assertEqual(env_agente.get("GRAFANA_TOKEN", ""), "")
+
+    def test_principal_prd_padrao_porta_do_tunel_3001(self):
+        self.env["GRAFANA_ADMIN_PASSWORD"] = "senha-prd"
+        self.rodar("--ambiente", "prd")
+        self.assertEqual(self.mocks["buscar_alertas"].call_args.args[0], "http://127.0.0.1:3001")
 
     def test_principal_prd_usa_senha_do_doppler(self):
         self.env["GRAFANA_ADMIN_PASSWORD"] = "senha-prd"

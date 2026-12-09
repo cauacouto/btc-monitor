@@ -39,7 +39,8 @@ $doppler = Find-Ferramenta 'doppler' "$env:LOCALAPPDATA\Microsoft\WinGet\Package
 $python = Find-Ferramenta 'python' '' 'Instale o Python 3.12 e coloque no PATH.'
 $null = Find-Ferramenta 'claude' '' 'Instale e faça login no Claude Code.'
 $null = Find-Ferramenta 'gh' '' 'Instale e faça login: winget install GitHub.cli; gh auth login'
-& gh auth status *> $null
+# Via cmd: no PowerShell 5.1 com ErrorActionPreference=Stop, qualquer saída do gh em stderr viraria exceção.
+& cmd.exe /c "gh auth status >nul 2>&1"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "O gh não está logado. Rode: gh auth login" -ForegroundColor Red
     exit 1

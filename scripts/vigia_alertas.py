@@ -120,10 +120,15 @@ def ler_resultado(saida: str, caminho_log: str) -> Resultado:
         return falha
     if not isinstance(envelope, dict) or envelope.get("is_error") or not isinstance(envelope.get("result"), str):
         return falha
-    for trecho in reversed(re.findall(r'\{[^{}]*"acao"[^{}]*\}', envelope["result"])):
+    # Da direita para a esquerda: o primeiro objeto JSON válido com "acao" é o último da resposta.
+    # (Causa com PromQL/LogQL tem chaves, então nada de regex.)
+    texto, decodificador = envelope["result"], json.JSONDecoder()
+    for inicio in reversed([m.start() for m in re.finditer(r"\{", texto)]):
         try:
-            dados = json.loads(trecho)
+            dados, _ = decodificador.raw_decode(texto, inicio)
         except ValueError:
+            continue
+        if not isinstance(dados, dict) or "acao" not in dados:
             continue
         if dados.get("acao") not in ACOES - {"falha"}:
             return falha
@@ -184,7 +189,7 @@ def enviar_telegram(token: str, chat_id: str, texto: str, api_base: str = "https
             return True
     except urllib.error.HTTPError as erro:
         log.warning("Telegram recusou: HTTP %s", erro.code)
-    except (urllib.error.URLError, OSError) as erro:
+    except Exception as erro:  # noqa: BLE001 — ex.: InvalidURL com token mal colado; a mensagem tem o token
         log.warning("Telegram inacessível: %s", type(erro).__name__)
     return False
 
@@ -233,47 +238,78 @@ def remover_worktree(repo: Path, destino: Path, branch: str, apagar_branch: bool
             log.warning("git %s falhou: %s", args[0], (erro.stderr or "").strip())
 
 
-_PEDACOS_SECRETOS = ("TOKEN", "KEY", "PASSWORD", "SECRET", "DB_")
+_PEDACOS_SECRETOS = ("TOKEN", "KEY", "PASSWORD", "SENHA", "SECRET", "DB_")
 
 
 def ambiente_do_agente(env: Mapping[str, str]) -> dict[str, str]:
     return {nome: valor for nome, valor in env.items()
-            if nome == "GRAFANA_SENHA" or not any(p in nome.upper() for p in _PEDACOS_SECRETOS)}
+            if nome == "GRAFANA_TOKEN" or not any(p in nome.upper() for p in _PEDACOS_SECRETOS)}
 
 
-_PERMITIDAS = ("Read,Edit,Write,Grep,Glob,Bash(curl:*),Bash(docker ps:*),Bash(docker logs:*),Bash(./mvnw:*),"
-               "Bash(git:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(gh pr create:*)")
+# Git só com os subcomandos necessários: push apenas da própria branch (a main ainda é protegida no GitHub).
+_GIT_COMMIT = "git -c user.name=cauacouto -c user.email=157544728+cauacouto@users.noreply.github.com commit"
+_PERMITIDAS = ("Read", "Edit", "Write", "Grep", "Glob", "Bash(curl:*)", "Bash(docker ps:*)", "Bash(docker logs:*)",
+               "Bash(./mvnw:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
+               "Bash(git add:*)", f"Bash({_GIT_COMMIT}:*)", "Bash(gh pr list:*)", "Bash(gh pr view:*)",
+               "Bash(gh pr create:*)")
 _PROIBIDAS = ("Bash(git push --force:*),Bash(git push -f:*),Bash(git push origin main:*),"
               "Bash(gh pr merge:*),Bash(ssh:*)")
 
 
-def comando_agente(claude: str) -> list[str]:
+def comando_agente(claude: str, branch: str) -> list[str]:
+    permitidas = ",".join((*_PERMITIDAS, f"Bash(git push -u origin {branch})"))
     return [claude, "-p", "--output-format", "json", "--max-turns", "60",
-            "--allowedTools", _PERMITIDAS, "--disallowedTools", _PROIBIDAS]
+            "--allowedTools", permitidas, "--disallowedTools", _PROIBIDAS]
+
+
+def _matar_arvore(processo: subprocess.Popen) -> None:
+    """Mata o agente e tudo que ele abriu (bash, curl, mvnw, java)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(processo.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(processo.pid, 9)
+        except ProcessLookupError:
+            pass
+    processo.wait()
 
 
 def rodar_agente(cmd: list[str], prompt: str, cwd: Path, env: dict, caminho_log: Path,
                  timeout_s: int = 1800) -> str:
     caminho_log.parent.mkdir(parents=True, exist_ok=True)
+    # Arquivos em vez de pipes: um neto que herde a saída não segura a leitura depois do timeout.
+    base = caminho_log.with_suffix("")
+    entrada, arq_saida, arq_erro = (base.with_name(f"{base.name}.{s}") for s in ("prompt", "stdout", "stderr"))
+    entrada.write_text(prompt, encoding="utf-8")
+    separado = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                else {"start_new_session": True})
+    estado = ""
     try:
-        feito = subprocess.run(cmd, input=prompt, cwd=cwd, env=env, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        caminho_log.write_text(f"Agente parado: tempo esgotado ({timeout_s}s).\n", encoding="utf-8")
-        return ""
+        with open(entrada, "rb") as e, open(arq_saida, "wb") as s, open(arq_erro, "wb") as r:
+            processo = subprocess.Popen(cmd, stdin=e, stdout=s, stderr=r, cwd=cwd, env=env, **separado)
+            try:
+                estado = f"código de saída: {processo.wait(timeout=timeout_s)}"
+            except subprocess.TimeoutExpired:
+                _matar_arvore(processo)
+                estado = f"Agente parado: tempo esgotado ({timeout_s}s)."
     except OSError as erro:
         caminho_log.write_text(f"Agente não iniciou: {type(erro).__name__}: {erro}\n", encoding="utf-8")
         return ""
-    caminho_log.write_text(
-        f"código de saída: {feito.returncode}\n\n## stdout\n{feito.stdout}\n\n## stderr\n{feito.stderr}\n",
-        encoding="utf-8")
-    return feito.stdout
+    finally:
+        entrada.unlink(missing_ok=True)
+    saida = arq_saida.read_text(encoding="utf-8", errors="replace")
+    erros = arq_erro.read_text(encoding="utf-8", errors="replace")
+    arq_saida.unlink(missing_ok=True)
+    arq_erro.unlink(missing_ok=True)
+    caminho_log.write_text(f"{estado}\n\n## stdout\n{saida}\n\n## stderr\n{erros}\n", encoding="utf-8")
+    return "" if "tempo esgotado" in estado else saida
 
 
 # ---------------------------------------------------------------- orquestração
 
 MODELO_PROMPT = Path(__file__).resolve().parent / "vigia-alertas.prompt.md"
 REPO = Path(__file__).resolve().parent.parent
+PORTA_PADRAO = {"dev": "http://127.0.0.1:3000", "prd": "http://127.0.0.1:3001"}
 
 
 def montar_prompt(modelo: str, d: Disparo, ambiente: str, grafana_url: str, branch: str) -> str:
@@ -301,9 +337,8 @@ def _configurar_log(vigia_dir: Path) -> None:
     log.setLevel(logging.INFO)
 
 
-def _investigar(d: Disparo, ambiente: str, env: Mapping[str, str], grafana: tuple[str, str, str],
+def _investigar(d: Disparo, ambiente: str, env: Mapping[str, str], url: str,
                 vigia_dir: Path, agora: datetime) -> Resultado:
-    url, usuario, senha = grafana
     branch = nome_branch(d, agora)
     pasta = branch.replace("/", "_")
     destino = vigia_dir / "trabalho" / pasta
@@ -315,10 +350,12 @@ def _investigar(d: Disparo, ambiente: str, env: Mapping[str, str], grafana: tupl
     r = Resultado("falha", "Investigação interrompida.", None, f"Veja o log: {caminho_log}")
     try:
         prompt = montar_prompt(MODELO_PROMPT.read_text(encoding="utf-8"), d, ambiente, url, branch)
-        env_agente = ambiente_do_agente({**env, "GRAFANA_URL": url, "GRAFANA_USUARIO": usuario,
-                                         "GRAFANA_SENHA": senha, "VIGIA_AMBIENTE": ambiente})
+        # O agente nunca recebe a senha admin: em dev usa o acesso anônimo (Viewer), em prd um token
+        # de service account Viewer (GRAFANA_VIGIA_TOKEN no Doppler prd).
+        env_agente = ambiente_do_agente({**env, "GRAFANA_URL": url, "VIGIA_AMBIENTE": ambiente,
+                                         "GRAFANA_TOKEN": env.get("GRAFANA_VIGIA_TOKEN", "")})
         log.info("Investigando %s na branch %s", d.chave, branch)
-        r = ler_resultado(rodar_agente(comando_agente(claude), prompt, destino, env_agente, caminho_log),
+        r = ler_resultado(rodar_agente(comando_agente(claude, branch), prompt, destino, env_agente, caminho_log),
                           str(caminho_log))
         return r
     finally:
@@ -335,12 +372,15 @@ def principal(argv: list[str] | None = None, env: Mapping[str, str] = os.environ
     if not token or not chat:
         log.error("OPS_TELEGRAM_BOT_TOKEN/OPS_TELEGRAM_CHAT_ID ausentes (rode sob doppler run)")
         return 2
-    url = env.get("GRAFANA_URL", "http://127.0.0.1:3000")
+    # prd vem pelo túnel ssh -L 3001:localhost:3000, para não colidir com o Grafana de dev na 3000.
+    url = env.get("GRAFANA_URL", PORTA_PADRAO[ambiente])
     usuario = env.get("GRAFANA_USUARIO", "admin")
     senha = env.get("GRAFANA_SENHA") or env.get("GRAFANA_ADMIN_PASSWORD") or ("admin" if ambiente == "dev" else "")
     if not senha:
         log.error("Sem senha do Grafana para %s (GRAFANA_SENHA ou GRAFANA_ADMIN_PASSWORD)", ambiente)
         return 2
+    if ambiente == "prd" and not env.get("GRAFANA_VIGIA_TOKEN"):
+        log.warning("Sem GRAFANA_VIGIA_TOKEN: o agente não conseguirá consultar o Grafana de prd")
 
     try:
         alertas = buscar_alertas(url, usuario, senha)
@@ -361,7 +401,7 @@ def principal(argv: list[str] | None = None, env: Mapping[str, str] = os.environ
     codigo = 0
     try:
         try:
-            r = _investigar(d, ambiente, env, (url, usuario, senha), vigia_dir, agora())
+            r = _investigar(d, ambiente, env, url, vigia_dir, agora())
         except Exception as erro:  # noqa: BLE001 — qualquer erro vira aviso no Telegram
             log.exception("Erro investigando %s", d.chave)
             r = Resultado("falha", f"Erro no vigia: {type(erro).__name__}", None,

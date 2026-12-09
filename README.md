@@ -167,12 +167,12 @@ Um agente no PC acompanha os alertas de operação. A cada 5 minutos, `scripts/v
 - **a causa é código do repositório:** corrige, roda os testes e abre um PR (nunca faz merge nem push na `main`);
 - **a causa é outra** (app desligado, Binance ou Telegram fora, segredo faltando): não mexe em nada e diz o que fazer.
 
-O diagnóstico chega no bot de ops: `🔎 Coleta parada (dev) — desde 08/12 23:56 (Brasília)`, a causa e o link do PR ou o próximo passo. Cada disparo é tratado uma vez; se a regra resolver e voltar, conta como disparo novo. Os tokens do Telegram, da IA e do banco não são repassados ao agente.
+O diagnóstico chega no bot de ops: `🔎 Coleta parada (dev) — desde 08/12 23:56 (Brasília)`, a causa e o link do PR ou o próximo passo. Cada disparo é tratado uma vez; se a regra resolver e voltar, conta como disparo novo. Os tokens do Telegram, da IA e do banco e a senha admin do Grafana não são repassados ao agente: em dev ele lê o Grafana como anônimo (Viewer) e em prd com um token de service account Viewer (`GRAFANA_VIGIA_TOKEN`). Ele só pode dar push da própria branch, e a `main` continua protegida no GitHub.
 
 ```powershell
 # pré-requisitos: Claude Code e gh logados (winget install GitHub.cli; gh auth login), Doppler logado
 .\scripts\instalar-vigia.ps1 -Ambiente dev -Agora   # registra no Agendador e roda uma vez
-.\scripts\instalar-vigia.ps1 -Ambiente prd          # produção: túnel ssh -L 3000:localhost:3000 aberto
+.\scripts\instalar-vigia.ps1 -Ambiente prd          # produção: túnel ssh -L 3001:localhost:3000 aberto
 .\scripts\instalar-vigia.ps1 -Ambiente dev -Remover
 ```
 
