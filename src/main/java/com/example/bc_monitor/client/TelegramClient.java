@@ -1,6 +1,7 @@
 package com.example.bc_monitor.client;
 
 import com.example.bc_monitor.config.TelegramProperties;
+import com.example.bc_monitor.service.Metricas;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
@@ -32,14 +33,16 @@ public class TelegramClient {
 
     private final RestClient restClient;
     private final TelegramProperties props;
+    private final Metricas metricas;
 
-    public TelegramClient(RestClient.Builder builder, TelegramProperties props) {
+    public TelegramClient(RestClient.Builder builder, TelegramProperties props, Metricas metricas) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
         // foto: o Telegram processa a imagem antes de responder
         factory.setReadTimeout(Duration.ofSeconds(30));
 
         this.props = props;
+        this.metricas = metricas;
         this.restClient = builder
                 .baseUrl(props.baseUrl())
                 // corpo em memória e Content-Length declarado: o upload em chunked da foto
@@ -67,7 +70,7 @@ public class TelegramClient {
                 "parse_mode", "HTML",
                 "link_preview_options", Map.of("is_disabled", true)
         );
-        executar(() -> restClient.post()
+        executar("sendMessage", () -> restClient.post()
                 .uri("/bot{token}/sendMessage", props.botToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(corpo)
@@ -91,7 +94,7 @@ public class TelegramClient {
                 return "resumo.png";
             }
         });
-        executar(() -> restClient.post()
+        executar("sendPhoto", () -> restClient.post()
                 .uri("/bot{token}/sendPhoto", props.botToken())
                 .contentType(MediaType.MULTIPART_FORM_DATA)
                 .body(partes)
@@ -106,16 +109,20 @@ public class TelegramClient {
     }
 
     /** Traduz as falhas do RestClient, sempre sem o token e sem a exceção original (que cita a URL). */
-    private void executar(Runnable chamada) {
+    private void executar(String metodo, Runnable chamada) {
         try {
             chamada.run();
+            metricas.envioTelegram(metodo, Metricas.SUCESSO);
         } catch (RestClientResponseException e) {
             String detalhe = mascarar("HTTP " + e.getStatusCode().value() + ": " + e.getResponseBodyAsString());
             if (e.getStatusCode().is4xxClientError() && e.getStatusCode().value() != 429) {
+                metricas.envioTelegram(metodo, Metricas.RECUSADO);
                 throw new TelegramRecusouException(detalhe);
             }
+            metricas.envioTelegram(metodo, Metricas.INDISPONIVEL);
             throw new TelegramIndisponivelException(detalhe);
         } catch (RestClientException e) {
+            metricas.envioTelegram(metodo, Metricas.INDISPONIVEL);
             throw new TelegramIndisponivelException(mascarar(e.getMessage()));
         }
     }

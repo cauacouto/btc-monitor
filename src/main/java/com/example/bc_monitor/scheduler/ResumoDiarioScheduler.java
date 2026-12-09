@@ -1,5 +1,6 @@
 package com.example.bc_monitor.scheduler;
 
+import com.example.bc_monitor.service.Metricas;
 import com.example.bc_monitor.service.ResumoDiarioService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,11 +20,14 @@ public class ResumoDiarioScheduler {
 
     private final ResumoDiarioService service;
     private final boolean gerarNaSubida;
+    private final Metricas metricas;
 
     public ResumoDiarioScheduler(ResumoDiarioService service,
-                                 @Value("${resumo.gerar-na-subida:true}") boolean gerarNaSubida) {
+                                 @Value("${resumo.gerar-na-subida:true}") boolean gerarNaSubida,
+                                 Metricas metricas) {
         this.service = service;
         this.gerarNaSubida = gerarNaSubida;
+        this.metricas = metricas;
     }
 
     @Scheduled(cron = "${resumo.cron}", zone = "UTC")
@@ -43,6 +47,7 @@ public class ResumoDiarioScheduler {
             service.gerar(service.ontem());
         } catch (RuntimeException e) {
             log.error("resumo diário ({}) falhou, tento na próxima rodada: {}", origem, e.getMessage());
+            metricas.resumo(Metricas.FALHA);
         }
     }
 }

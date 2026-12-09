@@ -1,5 +1,6 @@
 package com.example.bc_monitor.service;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.example.bc_monitor.client.BinanceClient;
 import com.example.bc_monitor.dto.BinanceTicker24h;
 import com.example.bc_monitor.dto.PrecoColetado;
@@ -29,8 +30,13 @@ class ColetaServiceTest {
 
     private final BinanceClient binance = mock(BinanceClient.class);
     private final PrecoProducer producer = mock(PrecoProducer.class);
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final ColetaService service =
-            new ColetaService(binance, Clock.fixed(AGORA, ZoneOffset.UTC), SIMBOLOS, producer);
+            new ColetaService(binance, Clock.fixed(AGORA, ZoneOffset.UTC), SIMBOLOS, producer, new Metricas(registry));
+
+    private double coletas(String resultado) {
+        return registry.counter("btc.coletas", "resultado", resultado).count();
+    }
 
     private List<PrecoColetado> publicados(int quantos) {
         ArgumentCaptor<PrecoColetado> captor = ArgumentCaptor.forClass(PrecoColetado.class);
@@ -49,6 +55,8 @@ class ColetaServiceTest {
         assertThat(publicados(2)).containsExactly(
                 new PrecoColetado("BTCUSDT", new BigDecimal("91500.10"), new BigDecimal("-1.20"), AGORA, new BigDecimal("1850000000")),
                 new PrecoColetado("ETHUSDT", new BigDecimal("3051.90"), new BigDecimal("0.50"), AGORA, null));
+        assertThat(coletas(Metricas.SUCESSO)).isEqualTo(1);
+        assertThat(registry.get("btc.preco").tag("simbolo", "BTCUSDT").gauge().value()).isEqualTo(91500.10);
     }
 
     @Test
@@ -71,6 +79,8 @@ class ColetaServiceTest {
         service.coletar();
 
         verify(producer, never()).publicar(any());
+        assertThat(coletas(Metricas.FALHA)).isEqualTo(1);
+        assertThat(coletas(Metricas.SUCESSO)).isZero();
     }
 
     @Test

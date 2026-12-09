@@ -1,5 +1,6 @@
 package com.example.bc_monitor.service;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.example.bc_monitor.client.ia.ClienteChat;
 import com.example.bc_monitor.config.IaProperties;
 import com.example.bc_monitor.config.IaProperties.Provedor;
@@ -38,8 +39,14 @@ class RoteadorIATest {
         }
     }
 
-    private static RoteadorIA roteador(ClienteChat cliente, Provedor... provedores) {
-        return new RoteadorIA(cliente, new IaProperties(List.of(provedores), 30, 1000));
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+
+    private RoteadorIA roteador(ClienteChat cliente, Provedor... provedores) {
+        return new RoteadorIA(cliente, new IaProperties(List.of(provedores), 30, 1000), new Metricas(registry));
+    }
+
+    private double chamadas(String provedor, String resultado) {
+        return registry.counter("btc.ia.chamadas", "provedor", provedor, "resultado", resultado).count();
     }
 
     @Test
@@ -58,6 +65,8 @@ class RoteadorIATest {
         assertThat(roteador(cliente, GROQ, CLOUDFLARE, OPENROUTER).gerar("s", "u"))
                 .contains(new RespostaIA("cloudflare", "@cf/gpt-oss-120b", "resumo do cf"));
         assertThat(cliente.chamados).containsExactly("groq", "cloudflare");
+        assertThat(chamadas("groq", Metricas.FALHA)).isEqualTo(1);
+        assertThat(chamadas("cloudflare", Metricas.SUCESSO)).isEqualTo(1);
     }
 
     @Test
@@ -66,6 +75,7 @@ class RoteadorIATest {
 
         assertThat(roteador(cliente, GROQ, CLOUDFLARE, OPENROUTER).gerar("s", "u")).isEmpty();
         assertThat(cliente.chamados).containsExactly("groq", "cloudflare", "openrouter");
+        assertThat(registry.counter("btc.ia.sem.resposta").count()).isEqualTo(1);
     }
 
     @Test

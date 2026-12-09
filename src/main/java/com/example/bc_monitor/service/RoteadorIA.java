@@ -22,10 +22,12 @@ public class RoteadorIA {
 
     private final ClienteChat cliente;
     private final List<Provedor> provedores;
+    private final Metricas metricas;
 
-    public RoteadorIA(ClienteChat cliente, IaProperties props) {
+    public RoteadorIA(ClienteChat cliente, IaProperties props, Metricas metricas) {
         this.cliente = cliente;
         this.provedores = props.provedores();
+        this.metricas = metricas;
     }
 
     public Optional<RespostaIA> gerar(String sistema, String usuario) {
@@ -37,12 +39,15 @@ public class RoteadorIA {
             try {
                 String texto = cliente.completar(provedor, sistema, usuario);
                 log.info("IA: resposta de {} ({}), {} caracteres", provedor.nome(), provedor.modelo(), texto.length());
+                metricas.chamadaIa(provedor.nome(), Metricas.SUCESSO);
                 return Optional.of(new RespostaIA(provedor.nome(), provedor.modelo(), texto));
             } catch (RuntimeException e) {
                 log.warn("IA: {} falhou, tentando o próximo — {}", provedor.nome(), e.getMessage());
+                metricas.chamadaIa(provedor.nome(), Metricas.FALHA);
             }
         }
         log.warn("IA: nenhum provedor respondeu ({} configurados)", provedores.size());
+        metricas.iaSemResposta();
         return Optional.empty();
     }
 }

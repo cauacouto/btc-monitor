@@ -45,11 +45,12 @@ public class ResumoDiarioService {
     private final TelegramClient telegram;
     private final Clock clock;
     private final List<String> simbolos;
+    private final Metricas metricas;
 
     public ResumoDiarioService(BinanceClient binance, AlertaRepository alertaRepository,
                                ResumoDiarioRepository resumoRepository, RoteadorIA roteadorIA,
                                TelegramClient telegram, Clock clock,
-                               @Value("${btc.coleta.simbolos}") List<String> simbolos) {
+                               @Value("${btc.coleta.simbolos}") List<String> simbolos, Metricas metricas) {
         this.binance = binance;
         this.alertaRepository = alertaRepository;
         this.resumoRepository = resumoRepository;
@@ -57,6 +58,8 @@ public class ResumoDiarioService {
         this.telegram = telegram;
         this.clock = clock;
         this.simbolos = List.copyOf(simbolos);
+        this.metricas = metricas;
+        metricas.registrarResumoPendente(() -> !resumoRepository.existsByData(ontem()));
     }
 
     /** Último dia UTC completo. */
@@ -84,6 +87,7 @@ public class ResumoDiarioService {
         List<ResumoMoeda> moedas = coletar(inicio, fim);
         if (moedas.isEmpty()) {
             log.error("sem dados da Binance para {}: resumo fica para a próxima rodada", dia);
+            metricas.resumo(Metricas.SEM_DADOS);
             return false;
         }
         List<Alerta> alertas = alertaRepository
@@ -101,6 +105,7 @@ public class ResumoDiarioService {
                 texto, agora);
         resumo.marcarEnviado(agora);
         resumoRepository.save(resumo);
+        metricas.resumo(Metricas.ENVIADO);
         log.info("resumo de {} enviado ({} moedas, {} alertas, IA: {})", dia, moedas.size(), alertas.size(),
                 ia.map(r -> r.provedor() + "/" + r.modelo()).orElse("indisponível"));
         return true;

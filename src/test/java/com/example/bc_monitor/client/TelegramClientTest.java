@@ -1,5 +1,7 @@
 package com.example.bc_monitor.client;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import com.example.bc_monitor.service.Metricas;
 import com.example.bc_monitor.client.TelegramClient.TelegramIndisponivelException;
 import com.example.bc_monitor.config.TelegramProperties;
 import org.junit.jupiter.api.Test;
@@ -47,7 +49,7 @@ class TelegramClientTest {
         String token = "123456:SEGREDO-de-teste";
         // porta 1 recusa a conexão na hora; a exceção do RestClient cita a URL com o token
         TelegramProperties props = new TelegramProperties(true, token, "42", "http://127.0.0.1:1", 30);
-        TelegramClient client = new TelegramClient(RestClient.builder(), props);
+        TelegramClient client = new TelegramClient(RestClient.builder(), props, new Metricas(new SimpleMeterRegistry()));
 
         assertThatThrownBy(() -> client.enviar("oi"))
                 .isInstanceOf(TelegramIndisponivelException.class)
