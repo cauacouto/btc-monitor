@@ -72,7 +72,7 @@ ambiente (`doppler run`), sem nenhum arquivo de segredo no disco da VM.
    | `DB_USER` | sim | usuário do Postgres, ex.: `btc` |
    | `DB_PASSWORD` | sim | senha forte: `openssl rand -base64 24` |
    | `TELEGRAM_BOT_TOKEN` | sim | token do bot de produção (@Cryptooiabot). A app confere no `getMe` e não sobe com outro bot em prd |
-   | `TELEGRAM_CHAT_ID` | sim | id do seu chat com o bot |
+   | `TELEGRAM_CHAT_ID` | sim | id do canal público que recebe alertas e resumo (aqui, o CryptoPulse); o bot de produção precisa ser admin dele |
    | `GROQ_API_KEY` | não | <https://console.groq.com/keys> |
    | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | não | segundo provedor de IA |
    | `OPENROUTER_API_KEY` | não | terceiro provedor de IA |
@@ -172,7 +172,7 @@ nunca acessa a VM. Detalhes no README, em *Vigia de alertas*.
 
 | Tarefa | Comando |
 |---|---|
-| Atualizar para a última versão da `main` | `./scripts/deploy.sh` |
+| Atualizar para a última versão da `main` | automático depois de cada merge com CI verde (seção 9); à mão: `./scripts/deploy.sh` |
 | Ver logs | `docker compose -f docker-compose.prod.yml logs -f app` |
 | Reiniciar a app | `docker compose -f docker-compose.prod.yml restart app` |
 | Trocar um segredo | editar no Doppler e rodar `./scripts/deploy.sh` (a app é recriada com o valor novo) |
@@ -184,6 +184,55 @@ Os contêineres têm `restart: unless-stopped`: voltam sozinhos se a VM reinicia
 que tinham ao serem criados. O Doppler só é chamado no deploy. Os comandos acima não precisam dele.
 Os logs do Docker estão limitados a 30 MB por contêiner, e os tópicos do Kafka guardam 7 dias.
 
+## 9. Deploy automático
+
+Depois do primeiro deploy, a VM passa a se atualizar sozinha: todo merge na `main` com os 4 checks do
+CI verdes entra no ar, sem você entrar na VM. O GitHub não ganha acesso nenhum à VM, é ela que pergunta.
+
+1. Um timer do systemd roda `scripts/deploy_automatico.py` a cada 2 minutos.
+2. O script faz `git fetch`. Se a `main` não mudou desde o último deploy, para ali.
+3. Se mudou, consulta na API pública do GitHub os checks daquele commit: *Lint*, *Testes*, *Integração*
+   e *Segurança*. Com algum rodando, espera a próxima rodada. Com algum vermelho, não sobe e avisa.
+4. Com os 4 verdes, roda `./scripts/deploy.sh <sha>`, que sobe exatamente aquele commit, e espera até
+   3 minutos a app ficar saudável (contêiner rodando, sem reiniciar, com `preço coletado` no log).
+5. Avisa no bot de ops (`OPS_TELEGRAM_*`): ✅ no ar, ❌ falhou (com o fim do log), ⛔ CI vermelho ou
+   ⏳ CI incompleto há 1 hora. O script nunca usa o bot de produção nem posta no canal.
+
+**Ligar** (uma vez, na pasta do repo, depois do passo 5):
+
+```bash
+./scripts/instalar-deploy-automatico.sh
+```
+
+O instalador grava as units de `deploy/systemd/` em `/etc/systemd/system` (pede `sudo`) e liga o timer.
+A primeira rodada sobe a `main` atual, o que não muda nada se ela já estiver no ar, e manda o ✅ no bot de ops.
+
+| Tarefa | Comando |
+|---|---|
+| Ver se o timer está ativo | `systemctl list-timers btc-monitor-deploy.timer` |
+| Ver as rodadas | `journalctl -u btc-monitor-deploy -f` |
+| Saída do último deploy | `~/.local/state/btc-monitor/deploy-saida.log` |
+| Estado (o que está no ar, o que falhou) | `~/.local/state/btc-monitor/deploy.json` |
+| Pausar / religar | `sudo systemctl stop btc-monitor-deploy.timer` / `sudo systemctl start btc-monitor-deploy.timer` |
+
+**Quando falha:** se o build quebra, a versão anterior continua no ar. Se a app nova sobe mas não fica
+saudável, ela fica rodando e você recebe o ❌ com o motivo. Um commit que falhou não é tentado de novo:
+o próximo merge dispara outra tentativa, ou rode `./scripts/deploy.sh` à mão.
+
+**Voltar para uma versão anterior:**
+
+```bash
+sudo systemctl stop btc-monitor-deploy.timer         # senão ele sobe a main de novo
+git checkout <sha que funcionava>
+doppler run -- docker compose -f docker-compose.prod.yml up -d --build
+# quando a correção entrar na main:
+git checkout main && sudo systemctl start btc-monitor-deploy.timer
+```
+
+**Carga:** uma rodada sem novidade é um `git fetch` e um processo Python de menos de 1 segundo, então a
+app não sente. O que pesa é o build de cada deploy, que ocupa os 2 núcleos por alguns minutos. A app
+segue rodando enquanto isso, e o `deploy.sh` apaga o cache de build com mais de 7 dias.
+
 ## Riscos conhecidos
 
 | Risco | Mitigação |
@@ -193,4 +242,6 @@ Os logs do Docker estão limitados a 30 MB por contêiner, e os tópicos do Kafk
 | A Binance bloqueia o IP | `BINANCE_BASE_URL=https://data-api.binance.vision` |
 | Um provedor de IA tira o modelo do ar | O roteador passa para o próximo, e o resumo sai mesmo sem IA |
 | A VM é perdida | Código no GitHub e segredos no Doppler: basta uma VM nova e os passos 3 a 5. O banco guarda só alertas e resumos (backup acima) |
+| Porta 22 aberta para qualquer IP | Opcional: na Security List, troque a origem da regra da porta 22 de `0.0.0.0/0` para o seu IP (`/32`). O deploy automático não precisa dela. Se o seu IP mudar e você ficar de fora, entre pelo *Cloud Shell* ou pela *Console Connection* da Oracle |
+| Um merge quebra a produção | O deploy automático só sobe commit com os 4 checks verdes, confere a saúde da app e avisa no ops. Para voltar atrás, veja a seção 9 |
 | Alguém com acesso ao Docker da VM | `docker inspect` mostra as variáveis dos contêineres: mantenha a VM só com o seu usuário e a chave SSH só com você |

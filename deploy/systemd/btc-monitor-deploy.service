@@ -1,0 +1,16 @@
+# Deploy automático: uma rodada de scripts/deploy_automatico.py (o .timer chama a cada 2 min).
+# Os marcadores __...__ são trocados por scripts/instalar-deploy-automatico.sh.
+[Unit]
+Description=btc-monitor: deploy automático da main com CI verde
+Documentation=file://__REPO__/docs/deploy-oracle.md
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=__USUARIO__
+# a pasta importa: o service token do Doppler está ligado a ela (doppler configure --scope)
+WorkingDirectory=__REPO__
+ExecStart=__DOPPLER__ run -- __PYTHON__ __REPO__/scripts/deploy_automatico.py --repo __REPO__
+# build na VM + 3 min de checagem de saúde; o script desiste do deploy.sh em 40 min
+TimeoutStartSec=45min

@@ -17,7 +17,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java 21">
-  <img src="https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" alt="Spring Boot 4.1.2">
+  <img src="https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" alt="Spring Boot 4.2.0">
   <img src="https://img.shields.io/badge/Apache%20Kafka-4.2%20KRaft-231F20?style=for-the-badge&logo=apachekafka&logoColor=white" alt="Apache Kafka">
   <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17">
   <img src="https://img.shields.io/badge/Flyway-CC0200?style=for-the-badge&logo=flyway&logoColor=white" alt="Flyway">
@@ -379,7 +379,8 @@ Produção roda numa VM ARM **Oracle Cloud Always Free** com `docker-compose.pro
 - Kafka e Postgres só na rede interna do compose, com dados em volume;
 - segredos injetados pelo Doppler no deploy (`./scripts/deploy.sh`), sem arquivo de segredo na VM;
 - imagem multi-stage, multi-arquitetura, sem root, com as fontes para desenhar a imagem do resumo;
-- observabilidade na mesma VM, com Grafana e Jaeger acessados só por túnel SSH.
+- observabilidade na mesma VM, com Grafana e Jaeger acessados só por túnel SSH;
+- deploy automático: a VM sobe sozinha cada merge na `main` com CI verde e avisa no bot de ops (timer systemd que consulta o GitHub; o GitHub não tem acesso à VM).
 
 Passo a passo, operação e riscos conhecidos: **[docs/deploy-oracle.md](docs/deploy-oracle.md)**.
 
@@ -400,7 +401,8 @@ src/main/java/com/example/bc_monitor
                 MensagemAlerta, MensagemResumo, GraficoResumo, Metricas
 
 observabilidade/   Collector, Prometheus, Loki e Grafana (datasources, dashboard e alertas como código)
-scripts/           deploy.sh e o vigia de alertas (vigia_alertas.py, prompt do agente, instalador do Agendador)
+scripts/           deploy.sh, deploy automático (deploy_automatico.py e instalador) e o vigia de alertas
+deploy/systemd/   units do timer do deploy automático
 ```
 
 ## Roadmap
