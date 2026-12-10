@@ -21,11 +21,19 @@ VM Oracle A1 (Ubuntu, ARM)
    *Always Free* não são cobrados.
 2. **Home region: Brazil East (São Paulo).** A escolha é definitiva, e os recursos gratuitos só existem
    na home region. São Paulo também evita o bloqueio que a Binance aplica a IPs dos EUA.
-3. **Recomendado: converta a conta para Pay As You Go** (Billing → Upgrade). Os recursos Always Free
-   continuam grátis, e isso evita a **recuperação de VM ociosa**: em contas gratuitas, a Oracle pode
-   desligar uma VM que passe 7 dias com CPU, rede e memória abaixo de 20%, e este projeto fica quase
-   sempre ocioso. Depois do upgrade, crie um alerta de orçamento (Billing → Budgets) de R$ 1 para ser
-   avisado de qualquer cobrança.
+3. **Não converta a conta para Pay As You Go.** Sem o upgrade, a conta fica só no Free Tier e não tem
+   como gerar cobrança no cartão. Nos primeiros 30 dias vem um crédito de teste: um recurso pago criado
+   por engano gasta esse crédito, não o cartão, e é desligado quando o teste acaba.
+4. **No Brasil, o cadastro pode mostrar só "Customer type: Corporate"** e pedir CNPJ, sem a opção de
+   pessoa física (há relatos recentes disso no fórum da Oracle). Use dados reais: o CNPJ de uma empresa
+   que autorize, já que a conta passa a ser dela, ou peça ajuda no chat da página de cadastro. Sem
+   cobrança, não há nota nem despesa no nome da empresa.
+
+**VM ociosa:** a Oracle pode parar uma VM gratuita que passe 7 dias com CPU (percentil 95), rede **e**
+memória abaixo de 20%. A memória conta nas VMs A1, que é o caso daqui. Esta stack ocupa uns 3 a 4 GB o
+tempo todo, então numa VM de 8 GB a memória fica entre 40 e 50% e a VM não é considerada ociosa. Por isso
+a VM do passo 2 tem 8 GB, e não mais. Antes de parar, a Oracle avisa por e-mail; uma VM parada pode ser
+religada.
 
 ## 2. VM
 
@@ -34,7 +42,8 @@ Compute → Instances → **Create instance**:
 | Campo | Valor |
 |---|---|
 | Image | Canonical Ubuntu 24.04 (a versão **aarch64**) |
-| Shape | `VM.Standard.A1.Flex`, **2 OCPU e 12 GB** (o gratuito vai até 4 OCPU e 24 GB no total) |
+| Shape | `VM.Standard.A1.Flex`, **2 OCPU e 8 GB** (o gratuito vai até 4 OCPU e 24 GB no total; com mais memória o uso cai para perto de 20% e a VM corre o risco de ser considerada ociosa) |
+| Boot volume | o padrão (~47 GB); o gratuito vai até 200 GB no total |
 | Rede | VCN padrão, sub-rede pública, com IP público |
 | SSH | gere ou envie sua chave pública e guarde a privada |
 
@@ -42,6 +51,9 @@ Compute → Instances → **Create instance**:
 Availability Domain.
 
 **Não adicione regras de entrada** na Security List: a padrão libera só a porta 22, e é tudo que precisa.
+
+**Só crie o que estiver marcado como "Always Free-eligible".** Nada de load balancer, banco gerenciado
+ou IP público reservado extra: é isso que gastaria o crédito do teste.
 
 ## 3. Preparar a VM
 
@@ -150,7 +162,7 @@ Os alertas de operação (coleta parada, Telegram falhando, IA sem resposta, res
 Kafka atrasado) chegam pelo bot de `OPS_TELEGRAM_*`. Retenção: métricas 15 dias, logs 7 dias. Os
 traces ficam em memória no Jaeger e somem quando o contêiner reinicia.
 
-A stack de observabilidade usa uns 1,5 GB de RAM, dentro da folga da VM de 12 GB.
+A stack de observabilidade usa uns 1,5 GB de RAM, dentro da folga da VM de 8 GB.
 
 **Vigia de alertas em produção.** O vigia roda no seu PC, não na VM. Ele usa a porta 3001 para não colidir
 com o Grafana de dev:
@@ -246,7 +258,9 @@ segue rodando enquanto isso, e o `deploy.sh` apaga o cache de build com mais de 
 
 | Risco | Mitigação |
 |---|---|
-| A Oracle recupera VM ociosa em conta gratuita | Converter para Pay As You Go, com alerta de orçamento (passo 1.3) |
+| A Oracle para a VM por ociosidade | A VM tem 8 GB para a memória ficar acima de 20% (passo 1). Se mesmo assim chegar o e-mail de aviso, confira o uso de memória no Grafana e religue a VM se ela for parada |
+| Cobrança no cartão | Não fazer o upgrade para Pay As You Go (passo 1.3) e só criar recursos "Always Free-eligible" |
+| Cadastro no Brasil só aceita empresa (CNPJ) | Usar o CNPJ real de uma empresa que autorize, ou o chat da Oracle (passo 1.4) |
 | Falta de capacidade ARM em São Paulo | Tentar de novo ou trocar o Availability Domain |
 | A Binance bloqueia o IP | `BINANCE_BASE_URL=https://data-api.binance.vision` |
 | Um provedor de IA tira o modelo do ar | O roteador passa para o próximo, e o resumo sai mesmo sem IA |
