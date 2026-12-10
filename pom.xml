@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.1.2</version>
+		<version>4.2.0</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.example</groupId>
@@ -35,8 +35,9 @@
 		<!-- transitivas do kafka-clients com CVE HIGH corrigida (gate do Trivy); remover quando o Kafka trouxer >= estas -->
 		<snappy-java.version>1.1.10.12</snappy-java.version>
 		<lz4-java.version>1.11.4</lz4-java.version>
-		<!-- appender Logback → OpenTelemetry: a versão que usa o mesmo opentelemetry-api (1.62.0) do Spring Boot 4.1.2 -->
-		<otel-logback-appender.version>2.28.1-alpha</otel-logback-appender.version>
+		<!-- appender Logback → OpenTelemetry: a versão que usa o mesmo opentelemetry-api (1.68.0) do Spring Boot 4.2.0;
+		     subir junto com o Spring Boot, senão a app não sobe (NoClassDefFoundError em io.opentelemetry.api) -->
+		<otel-logback-appender.version>2.34.0-alpha</otel-logback-appender.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
@@ -175,7 +176,7 @@
 					<dependency>
 						<groupId>com.puppycrawl.tools</groupId>
 						<artifactId>checkstyle</artifactId>
-						<version>14.3.0</version>
+						<version>14.5.0</version>
 					</dependency>
 				</dependencies>
 				<configuration>

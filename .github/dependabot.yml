@@ -1,19 +1,31 @@
-# Abre PR semanal com atualização de dependências; vulnerabilidade conhecida vira PR na hora.
+# Atualização de dependências uma vez por mês, num PR só por ecossistema.
+# Vulnerabilidade conhecida continua virando PR na hora (security updates, fora deste agendamento).
 # Os PRs passam pelos mesmos quality gates do CI antes de entrar.
 version: 2
 updates:
   - package-ecosystem: maven
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     open-pull-requests-limit: 5
     groups:
-      # Spring e afins andam juntos: um PR só em vez de vários
-      spring:
+      # tudo do Maven junto: Spring Boot, plugins e o wrapper sobem e são testados de uma vez
+      maven:
         patterns:
-          - "org.springframework*"
+          - "*"
+    ignore:
+      # fixadas no pom só para corrigir CVE de transitivas do kafka-clients (ver pom.xml);
+      # aceitar apenas patches, e remover a fixação quando o Kafka trouxer versão corrigida
+      - dependency-name: "at.yawk.lz4:lz4-java"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "org.xerial.snappy:snappy-java"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - "*"
