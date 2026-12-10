@@ -59,8 +59,10 @@ A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas 
 
 **Alerta**
 ```
-📉 BTCUSDT caiu 3,12% em 60 min
-Máx. da janela: US$ 91.500,00 → agora: US$ 88.645,20
+Alerta de queda · #BTC
+🔴 −3,1% em 60 min
+Preço: US$ 88.645,20
+Máx. da janela: US$ 91.500,00
 07/12 14:32 (Brasília)
 ```
 
