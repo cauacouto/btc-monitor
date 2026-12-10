@@ -8,14 +8,18 @@ Desenho: docs/superpowers/specs/2026-12-10-deploy-automatico-design.md
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
 import subprocess
+import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from vigia_alertas import enviar_telegram
@@ -32,6 +36,9 @@ CHECKS_EXIGIDOS = (
 LIMITE_MENSAGEM = 4000
 LIMITE_COMMITS = 50
 COMPOSE = ["docker", "compose", "-f", "docker-compose.prod.yml"]
+AVISO_CI_INCOMPLETO = timedelta(minutes=60)
+RECONSULTA_VERMELHO = timedelta(minutes=10)
+MAX_TENTATIVAS = 2
 
 
 class GithubIndisponivel(Exception):
@@ -219,3 +226,131 @@ def criar_enviar(env: Mapping[str, str], api_base: str = "https://api.telegram.o
             return False
         return sem_ops
     return lambda texto: enviar_telegram(token, chat, texto, api_base=api_base)
+
+
+# ---------- a rodada ----------
+
+@dataclass
+class Dependencias:
+    executar: Callable[..., subprocess.CompletedProcess]
+    buscar_check_runs: Callable[[str], list[dict]]
+    enviar: Callable[[str], bool]
+    dormir: Callable[[float], None]
+    agora: Callable[[], datetime]
+
+
+def _data(texto: str) -> datetime:
+    return datetime.fromisoformat(texto)
+
+
+def _avisar(deps: Dependencias, texto: str) -> None:
+    if not deps.enviar(texto):
+        log.warning("aviso não chegou ao Telegram de ops")
+
+
+def rodada(repo: Path, caminho_estado: Path, saida_deploy: Path, deps: Dependencias) -> str:
+    """Uma verificação: sobe o topo da main se ele for novo e tiver os 4 checks verdes."""
+    try:
+        alvo = sha_remoto(repo, deps.executar)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as erro:
+        log.warning("git indisponível: %s", type(erro).__name__)
+        return "git_indisponivel"
+
+    estado = carregar_estado(caminho_estado)
+    if alvo == estado["no_ar"]:
+        return "nada_novo"
+    agora = deps.agora()
+    reg = estado["commits"].get(alvo) or {"visto_em": agora.isoformat(), "tentativas": 0}
+    if reg.get("resultado") == "falhou":
+        return "ignorado"
+    if reg.get("resultado") == "ci_vermelho" and agora - _data(reg["verificado_em"]) < RECONSULTA_VERMELHO:
+        return "ignorado"
+
+    try:
+        runs = deps.buscar_check_runs(alvo)
+    except GithubIndisponivel as erro:
+        log.warning("%s", erro)
+        return "github_indisponivel"
+    estado["commits"][alvo] = reg
+    reg["verificado_em"] = agora.isoformat()
+
+    def titulo() -> str:
+        try:
+            return titulo_commit(repo, alvo, deps.executar)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            return "(sem título)"
+
+    situacao, nomes = avaliar_ci(runs)
+    if situacao == "pendente":
+        espera = agora - _data(reg["visto_em"])
+        if espera >= AVISO_CI_INCOMPLETO and not reg.get("avisou_incompleto"):
+            reg["avisou_incompleto"] = True
+            _avisar(deps, mensagem_ci_incompleto(alvo, titulo(), int(espera.total_seconds() // 60)))
+        salvar_estado(caminho_estado, estado)
+        return "aguardando_ci"
+    if situacao == "vermelho":
+        if reg.get("resultado") != "ci_vermelho":
+            reg["resultado"] = "ci_vermelho"
+            _avisar(deps, mensagem_ci_vermelho(alvo, titulo(), nomes))
+        salvar_estado(caminho_estado, estado)
+        return "ci_vermelho"
+
+    if reg.get("tentativas", 0) >= MAX_TENTATIVAS:
+        reg["resultado"] = "falhou"
+        salvar_estado(caminho_estado, estado)
+        _avisar(deps, mensagem_falha(alvo, titulo(), "interrompido",
+                                     f"o deploy foi interrompido {reg['tentativas']} vezes "
+                                     "(VM reiniciou ou o processo morreu). Rode ./scripts/deploy.sh à mão."))
+        return "falhou"
+
+    # grava antes de rodar: se a VM cair no meio, a próxima rodada sabe que foi interrompido
+    reg["tentativas"] = reg.get("tentativas", 0) + 1
+    reg["resultado"] = "deployando"
+    salvar_estado(caminho_estado, estado)
+    log.info("subindo %s", alvo[:7])
+    inicio = deps.agora()
+
+    if not rodar_deploy(repo, alvo, saida_deploy, deps.executar):
+        reg["resultado"] = "falhou"
+        salvar_estado(caminho_estado, estado)
+        _avisar(deps, mensagem_falha(alvo, titulo(), "deploy.sh", ultimas_linhas(saida_deploy)))
+        return "falhou"
+
+    ok, motivo = app_saudavel(repo, inicio, deps.executar, deps.dormir)
+    if not ok:
+        reg["resultado"] = "falhou"
+        salvar_estado(caminho_estado, estado)
+        _avisar(deps, mensagem_falha(alvo, titulo(), "saúde", f"{motivo}\n\n{ultimas_linhas(saida_deploy)}"))
+        return "falhou"
+
+    reg["resultado"] = "no_ar"
+    estado["no_ar"] = alvo
+    salvar_estado(caminho_estado, estado)
+    _avisar(deps, mensagem_sucesso(alvo, titulo(), (deps.agora() - inicio).total_seconds()))
+    return "no_ar"
+
+
+def principal(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Sobe a main na VM quando o CI do commit está verde.")
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent.parent)
+    parser.add_argument("--estado", type=Path,
+                        default=Path.home() / ".local" / "state" / "btc-monitor" / "deploy.json")
+    args = parser.parse_args(argv)
+
+    deps = Dependencias(executar=subprocess.run, buscar_check_runs=buscar_check_runs,
+                        enviar=criar_enviar(os.environ), dormir=time.sleep,
+                        agora=lambda: datetime.now(timezone.utc))
+    try:
+        resultado = rodada(args.repo, args.estado, args.estado.parent / "deploy-saida.log", deps)
+    except Exception:  # noqa: BLE001 — o timer roda de novo em 2 min; o journal guarda o traceback
+        log.exception("erro inesperado na rodada")
+        return 1
+    if resultado != "nada_novo":  # o "nada novo" a cada 2 min só encheria o journal
+        log.info("rodada: %s", resultado)
+    return 0
+
+
+if __name__ == "__main__":
+    # stderr vai para o journald (journalctl -u btc-monitor-deploy)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    sys.exit(principal())

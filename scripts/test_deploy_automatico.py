@@ -4,16 +4,19 @@ Nenhum teste fala com GitHub, Telegram ou Docker reais.
 """
 
 import json
+import shutil
 import subprocess
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from deploy_automatico import (
     CHECKS_EXIGIDOS,
+    Dependencias,
     LIMITE_COMMITS,
     GithubIndisponivel,
     app_saudavel,
@@ -25,6 +28,8 @@ from deploy_automatico import (
     mensagem_ci_vermelho,
     mensagem_falha,
     mensagem_sucesso,
+    principal,
+    rodada,
     rodar_deploy,
     salvar_estado,
     sha_remoto,
@@ -337,6 +342,188 @@ class IntegracoesTest(unittest.TestCase):
             self.assertEqual(ultimas_linhas(arquivo), "")
             arquivo.write_text("".join(f"linha {i}\n" for i in range(30)), encoding="utf-8")
             self.assertEqual(ultimas_linhas(arquivo, 3), "linha 27\nlinha 28\nlinha 29")
+
+
+class Mundo:
+    """Git, GitHub, docker, deploy.sh e Telegram falsos para a rodada."""
+
+    def __init__(self):
+        self.alvo, self.git_ok, self.deploy_codigo = SHA, True, 0
+        self.saude = ("running", 0, "preço coletado: BTCUSDT")
+        self.runs, self.github_erro, self.enviar_ok = todos_verdes(), False, True
+        self.mensagens, self.deploys, self.api_chamadas, self.t = [], [], 0, INICIO
+        self.tmp = Path(tempfile.mkdtemp())
+        self.estado = self.tmp / "estado" / "deploy.json"
+        self.saida = self.tmp / "estado" / "deploy-saida.log"
+
+    def executar(self, cmd, **kw):
+        codigo, saida = 0, ""
+        if cmd[:2] == ["git", "fetch"]:
+            codigo = 0 if self.git_ok else 1
+        elif cmd[:2] == ["git", "rev-parse"]:
+            saida = self.alvo + "\n"
+        elif cmd[:2] == ["git", "log"]:
+            saida = "feat: título do commit\n"
+        elif cmd[0] == "./scripts/deploy.sh":
+            self.deploys.append(cmd[1])
+            kw["stdout"].write("construindo\nerro no passo X\n")
+            codigo = self.deploy_codigo
+        elif "ps" in cmd:
+            saida = "abc\n"
+        elif cmd[:2] == ["docker", "inspect"]:
+            saida = f"{self.saude[0]} {self.saude[1]}\n"
+        elif "logs" in cmd:
+            saida = self.saude[2]
+        if kw.get("check") and codigo:
+            raise subprocess.CalledProcessError(codigo, cmd)
+        return subprocess.CompletedProcess(cmd, codigo, stdout=saida, stderr="")
+
+    def buscar(self, sha):
+        self.api_chamadas += 1
+        if self.github_erro:
+            raise GithubIndisponivel("fora")
+        return self.runs
+
+    def enviar(self, texto):
+        self.mensagens.append(texto)
+        return self.enviar_ok
+
+    def deps(self):
+        return Dependencias(executar=self.executar, buscar_check_runs=self.buscar, enviar=self.enviar,
+                            dormir=lambda s: None, agora=lambda: self.t)
+
+    def rodar(self):
+        return rodada(Path("/repo"), self.estado, self.saida, self.deps())
+
+    def lido(self):
+        return carregar_estado(self.estado)
+
+
+class RodadaTest(unittest.TestCase):
+    def setUp(self):
+        self.m = Mundo()
+        self.addCleanup(shutil.rmtree, self.m.tmp, ignore_errors=True)
+
+    def test_nada_novo_nao_chama_api(self):
+        salvar_estado(self.m.estado, {"no_ar": SHA, "commits": {}})
+        self.assertEqual(self.m.rodar(), "nada_novo")
+        self.assertEqual((self.m.api_chamadas, self.m.deploys, self.m.mensagens), (0, [], []))
+
+    def test_git_indisponivel_nao_faz_nada(self):
+        self.m.git_ok = False
+        self.assertEqual(self.m.rodar(), "git_indisponivel")
+        self.assertEqual((self.m.api_chamadas, self.m.mensagens), (0, []))
+
+    def test_primeira_rodada_com_estado_vazio_sobe_a_main(self):
+        self.assertEqual(self.m.rodar(), "no_ar")
+        self.assertEqual(self.m.deploys, [SHA])
+
+    def test_sucesso_atualiza_no_ar_e_avisa(self):
+        self.m.rodar()
+        self.assertEqual(self.m.lido()["no_ar"], SHA)
+        self.assertEqual(self.m.lido()["commits"][SHA]["resultado"], "no_ar")
+        self.assertEqual(len(self.m.mensagens), 1)
+        self.assertTrue(self.m.mensagens[0].startswith("✅ deploy"))
+        self.assertIn("feat: título do commit", self.m.mensagens[0])
+
+    def test_ci_pendente_aguarda_sem_aviso_e_avisa_uma_vez_apos_60_min(self):
+        self.m.runs = todos_verdes()[:3]
+        for minutos, avisos in ((0, 0), (59, 0), (60, 1), (62, 1)):
+            with self.subTest(minutos=minutos):
+                self.m.t = INICIO + timedelta(minutes=minutos)
+                self.assertEqual(self.m.rodar(), "aguardando_ci")
+                self.assertEqual(len(self.m.mensagens), avisos)
+        self.assertTrue(self.m.mensagens[0].startswith("⏳"))
+        self.assertEqual(self.m.deploys, [])
+
+    def test_ci_vermelho_avisa_uma_vez_e_nao_sobe(self):
+        self.m.runs[0] = run("Lint (Checkstyle)", "failure", id_=1)
+        self.assertEqual(self.m.rodar(), "ci_vermelho")
+        self.m.t += timedelta(minutes=11)
+        self.assertEqual(self.m.rodar(), "ci_vermelho")
+        self.assertEqual(len(self.m.mensagens), 1)
+        self.assertTrue(self.m.mensagens[0].startswith("⛔"))
+        self.assertEqual(self.m.deploys, [])
+
+    def test_ci_vermelho_que_fica_verde_sobe_depois_de_10_min(self):
+        self.m.runs[0] = run("Lint (Checkstyle)", "failure", id_=1)
+        self.m.rodar()
+        self.m.runs.append(run("Lint (Checkstyle)", id_=100))  # re-run passou
+        self.m.t += timedelta(minutes=5)
+        self.assertEqual(self.m.rodar(), "ignorado")
+        self.assertEqual(self.m.api_chamadas, 1)
+        self.m.t += timedelta(minutes=6)
+        self.assertEqual(self.m.rodar(), "no_ar")
+        self.assertEqual(self.m.deploys, [SHA])
+        self.assertEqual([t[0] for t in self.m.mensagens], ["⛔", "✅"])
+
+    def test_github_indisponivel_nao_muda_estado_nem_avisa(self):
+        self.m.github_erro = True
+        self.assertEqual(self.m.rodar(), "github_indisponivel")
+        self.assertFalse(self.m.estado.exists())
+        self.assertEqual((self.m.mensagens, self.m.deploys), ([], []))
+
+    def test_deploy_sh_falhou_marca_e_nao_repete(self):
+        self.m.deploy_codigo = 1
+        self.assertEqual(self.m.rodar(), "falhou")
+        self.assertEqual(self.m.rodar(), "ignorado")
+        self.assertEqual(self.m.deploys, [SHA])
+        self.assertEqual(len(self.m.mensagens), 1)
+        self.assertTrue(self.m.mensagens[0].startswith("❌ deploy 0123456 falhou (deploy.sh)"))
+        self.assertIn("erro no passo X", self.m.mensagens[0])
+        self.assertIsNone(self.m.lido()["no_ar"])
+
+    def test_saude_falhou_avisa_com_motivo_e_nao_atualiza_no_ar(self):
+        self.m.saude = ("exited", 0, "")
+        self.assertEqual(self.m.rodar(), "falhou")
+        self.assertTrue(self.m.mensagens[0].startswith("❌ deploy 0123456 falhou (saúde)"))
+        self.assertIn("exited", self.m.mensagens[0])
+        self.assertIsNone(self.m.lido()["no_ar"])
+
+    def test_deployando_interrompido_tenta_de_novo_e_desiste_na_terceira(self):
+        registro = {"visto_em": INICIO.isoformat(), "resultado": "deployando", "tentativas": 1}
+        salvar_estado(self.m.estado, {"no_ar": None, "commits": {SHA: dict(registro)}})
+        self.assertEqual(self.m.rodar(), "no_ar")
+        self.assertEqual(self.m.deploys, [SHA])
+        registro["tentativas"] = 2
+        salvar_estado(self.m.estado, {"no_ar": None, "commits": {SHA: dict(registro)}})
+        self.assertEqual(self.m.rodar(), "falhou")
+        self.assertEqual(self.m.deploys, [SHA])  # não tentou a terceira
+        self.assertTrue(self.m.mensagens[-1].startswith("❌ deploy 0123456 falhou (interrompido)"))
+
+    def test_estado_fica_deployando_enquanto_o_deploy_roda(self):
+        vistos = []
+        original = self.m.executar
+
+        def espiar(cmd, **kw):
+            if cmd[0] == "./scripts/deploy.sh":
+                vistos.append(carregar_estado(self.m.estado)["commits"][SHA]["resultado"])
+            return original(cmd, **kw)
+        self.m.executar = espiar
+        self.m.rodar()
+        self.assertEqual(vistos, ["deployando"])
+
+    def test_aviso_que_falha_nao_muda_resultado(self):
+        self.m.enviar_ok = False
+        self.assertEqual(self.m.rodar(), "no_ar")
+        self.assertEqual(self.m.lido()["no_ar"], SHA)
+
+
+class PrincipalTest(unittest.TestCase):
+    def test_principal_com_estado_em_tempdir_devolve_0(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("deploy_automatico.rodada",
+                                                              return_value="nada_novo") as falsa:
+            estado = Path(tmp) / "deploy.json"
+            self.assertEqual(principal(["--repo", tmp, "--estado", str(estado)]), 0)
+        repo, caminho_estado, saida, deps = falsa.call_args.args
+        self.assertEqual((repo, caminho_estado, saida), (Path(tmp), estado, Path(tmp) / "deploy-saida.log"))
+        self.assertIsInstance(deps, Dependencias)
+
+    def test_principal_erro_inesperado_devolve_1(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("deploy_automatico.rodada",
+                                                              side_effect=RuntimeError("bug")):
+            with self.assertLogs("deploy", "ERROR"):
+                self.assertEqual(principal(["--repo", tmp, "--estado", str(Path(tmp) / "e.json")]), 1)
 
 
 if __name__ == "__main__":
