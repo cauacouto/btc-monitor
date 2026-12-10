@@ -1,5 +1,6 @@
 package com.example.bc_monitor.config;
 
+import com.example.bc_monitor.client.TelegramClient.BotDoAmbienteErradoException;
 import com.example.bc_monitor.client.TelegramClient.TelegramRecusouException;
 import com.example.bc_monitor.dto.MovimentoRelevante;
 import com.example.bc_monitor.dto.PrecoColetado;
@@ -67,7 +68,7 @@ public class ConsumerKafkaConfig {
     public ConcurrentKafkaListenerContainerFactory<String, MovimentoRelevante> alertaListenerContainerFactory(
             ConsumerFactory<String, MovimentoRelevante> alertaConsumerFactory) {
         DefaultErrorHandler errorHandler = new DefaultErrorHandler(new FixedBackOff(10_000L, 3));
-        errorHandler.addNotRetryableExceptions(TelegramRecusouException.class);
+        errorHandler.addNotRetryableExceptions(TelegramRecusouException.class, BotDoAmbienteErradoException.class);
 
         ConcurrentKafkaListenerContainerFactory<String, MovimentoRelevante> factory = new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(alertaConsumerFactory);

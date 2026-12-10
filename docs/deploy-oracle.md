@@ -71,7 +71,7 @@ ambiente (`doppler run`), sem nenhum arquivo de segredo no disco da VM.
    |---|---|---|
    | `DB_USER` | sim | usuário do Postgres, ex.: `btc` |
    | `DB_PASSWORD` | sim | senha forte: `openssl rand -base64 24` |
-   | `TELEGRAM_BOT_TOKEN` | sim | token do @BotFather |
+   | `TELEGRAM_BOT_TOKEN` | sim | token do bot de produção (@Cryptooiabot). A app confere no `getMe` e não sobe com outro bot em prd |
    | `TELEGRAM_CHAT_ID` | sim | id do seu chat com o bot |
    | `GROQ_API_KEY` | não | <https://console.groq.com/keys> |
    | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | não | segundo provedor de IA |

@@ -2,6 +2,7 @@ package com.example.bc_monitor.client;
 
 import com.example.bc_monitor.config.TelegramProperties;
 import com.example.bc_monitor.service.Metricas;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
@@ -15,12 +16,18 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Envia mensagens pelo Bot API ({@code sendMessage}) em HTML.
  * O token vai na URL, e as exceções do RestClient citam a URL: por isso toda falha é
  * relançada com o token mascarado, para nunca aparecer em log.
+ * <p>
+ * Antes do primeiro envio o cliente confere no {@code getMe} de qual bot é o token: o bot de
+ * produção só publica com {@code AMBIENTE=prd}, e em prd só ele publica. Enquanto o bot não for
+ * conferido, nada é enviado.
  */
 @Component
 @Slf4j
@@ -34,6 +41,8 @@ public class TelegramClient {
     private final RestClient restClient;
     private final TelegramProperties props;
     private final Metricas metricas;
+    /** Só vira true depois de o getMe confirmar que o bot pode publicar neste ambiente. */
+    private volatile boolean botConferido;
 
     public TelegramClient(RestClient.Builder builder, TelegramProperties props, Metricas metricas) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
@@ -49,6 +58,45 @@ public class TelegramClient {
                 // com legenda longa tinha a conexão resetada pelo Telegram
                 .requestFactory(new BufferingClientHttpRequestFactory(factory))
                 .build();
+    }
+
+    /**
+     * Pergunta ao Telegram de qual bot é o token e recusa a combinação errada de bot e ambiente.
+     * Depois da primeira conferência bem-sucedida não chama de novo.
+     *
+     * @throws BotDoAmbienteErradoException bot de produção fora de prd, ou outro bot em prd
+     * @throws TelegramIndisponivelException não deu para perguntar agora (o próximo envio tenta de novo)
+     */
+    public synchronized void conferirBot() {
+        if (botConferido) {
+            return;
+        }
+        RespostaGetMe resposta = executar("getMe", () -> restClient.get()
+                .uri("/bot{token}/getMe", props.botToken())
+                .retrieve()
+                .body(RespostaGetMe.class));
+        String bot = resposta == null || resposta.result() == null ? null : resposta.result().username();
+        if (bot == null || bot.isBlank()) {
+            throw new TelegramRecusouException("getMe não disse o nome do bot");
+        }
+
+        boolean ehBotDeProducao = normalizar(bot).equals(normalizar(props.botProducao()));
+        if (props.producao() && !ehBotDeProducao) {
+            throw new BotDoAmbienteErradoException("em prd só o @" + normalizar(props.botProducao())
+                    + " publica, mas TELEGRAM_BOT_TOKEN é do @" + bot);
+        }
+        if (!props.producao() && ehBotDeProducao) {
+            throw new BotDoAmbienteErradoException("TELEGRAM_BOT_TOKEN é do bot de produção @" + bot
+                    + ", mas o ambiente é " + (props.ambiente() == null ? "vazio" : props.ambiente())
+                    + " (AMBIENTE=prd só em produção). Use o token do bot de dev.");
+        }
+        botConferido = true;
+        log.info("Telegram: publicando como @{} (ambiente {})", bot, props.producao() ? "prd" : "fora de produção");
+    }
+
+    private static String normalizar(String bot) {
+        String semArroba = bot.strip().startsWith("@") ? bot.strip().substring(1) : bot.strip();
+        return semArroba.toLowerCase(Locale.ROOT);
     }
 
     public boolean ativo() {
@@ -106,13 +154,22 @@ public class TelegramClient {
         if (!props.ativo()) {
             throw new IllegalStateException("Telegram desligado ou sem TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID");
         }
+        conferirBot();
     }
 
     /** Traduz as falhas do RestClient, sempre sem o token e sem a exceção original (que cita a URL). */
     private void executar(String metodo, Runnable chamada) {
-        try {
+        executar(metodo, () -> {
             chamada.run();
+            return null;
+        });
+    }
+
+    private <T> T executar(String metodo, Supplier<T> chamada) {
+        try {
+            T resultado = chamada.get();
             metricas.envioTelegram(metodo, Metricas.SUCESSO);
+            return resultado;
         } catch (RestClientResponseException e) {
             String detalhe = mascarar("HTTP " + e.getStatusCode().value() + ": " + e.getResponseBodyAsString());
             if (e.getStatusCode().is4xxClientError() && e.getStatusCode().value() != 429) {
@@ -173,6 +230,20 @@ public class TelegramClient {
     public static class TelegramRecusouException extends RuntimeException {
         public TelegramRecusouException(String mensagem) {
             super("Telegram recusou a mensagem: " + mensagem);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record RespostaGetMe(Bot result) {
+        @JsonIgnoreProperties(ignoreUnknown = true)
+        record Bot(String username) {
+        }
+    }
+
+    /** O token é de um bot que não pode publicar neste ambiente. Nada é enviado. */
+    public static class BotDoAmbienteErradoException extends IllegalStateException {
+        public BotDoAmbienteErradoException(String mensagem) {
+            super(mensagem);
         }
     }
 
