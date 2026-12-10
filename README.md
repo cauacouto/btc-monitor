@@ -373,16 +373,21 @@ Além disso: Dependabot (atualizações e correções de segurança), *push prot
 
 ## Deploy
 
-Produção roda numa VM ARM **Oracle Cloud Always Free** com `docker-compose.prod.yml`:
+Produção roda com `docker-compose.prod.yml` numa VM, em dois modos:
+
+- **completo**, numa VM ARM **Oracle Cloud Always Free** de 8 GB, com toda a observabilidade: [docs/deploy-oracle.md](docs/deploy-oracle.md);
+- **enxuto** (padrão), só app, Kafka e Postgres em ~1,1 GB, para uma **AWS t4g.small** de 2 GB no plano gratuito: [docs/deploy-aws.md](docs/deploy-aws.md).
+
+Nos dois:
 
 - nenhuma porta aberta para a internet além do SSH; a aplicação só faz conexões de saída;
 - Kafka e Postgres só na rede interna do compose, com dados em volume;
 - segredos injetados pelo Doppler no deploy (`./scripts/deploy.sh`), sem arquivo de segredo na VM;
 - imagem multi-stage, multi-arquitetura, sem root, com as fontes para desenhar a imagem do resumo;
-- observabilidade na mesma VM, com Grafana e Jaeger acessados só por túnel SSH;
+- no modo completo, observabilidade na mesma VM, com Grafana e Jaeger acessados só por túnel SSH;
 - deploy automático: a VM sobe sozinha cada merge na `main` com CI verde e avisa no bot de ops (timer systemd que consulta o GitHub; o GitHub não tem acesso à VM).
 
-Passo a passo, operação e riscos conhecidos: **[docs/deploy-oracle.md](docs/deploy-oracle.md)**.
+Passo a passo, operação e riscos conhecidos: **[Oracle](docs/deploy-oracle.md)** e **[AWS](docs/deploy-aws.md)**.
 
 ## Estrutura
 
