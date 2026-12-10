@@ -114,9 +114,19 @@ def mensagem_sucesso(sha: str, titulo: str, duracao_s: float) -> str:
     return _cortar(f"✅ deploy {_curto(sha)} no ar\n{titulo}\nem {_duracao(duracao_s)}")
 
 
+_SITUACAO_POR_ETAPA = {
+    "deploy.sh": "Em geral o build quebra antes da subida, e a versão anterior deve continuar no ar "
+                 "(confira com docker compose ps).",
+    "saúde": "A versão NOVA está rodando e não ficou saudável. Para voltar atrás, veja a "
+             "seção 9 de docs/deploy-oracle.md.",
+    "interrompido": "Estado incerto: confira com docker compose ps o que está rodando.",
+}
+
+
 def mensagem_falha(sha: str, titulo: str, etapa: str, saida: str) -> str:
-    cabecalho = (f"❌ deploy {_curto(sha)} falhou ({etapa})\n{titulo}\n"
-                 "A versão anterior continua valendo até o próximo merge ou deploy manual.\n\n")
+    situacao = _SITUACAO_POR_ETAPA.get(etapa, _SITUACAO_POR_ETAPA["interrompido"])
+    cabecalho = (f"❌ deploy {_curto(sha)} falhou ({etapa})\n{titulo}\n{situacao}\n"
+                 "Este commit não será tentado de novo: o próximo merge ou ./scripts/deploy.sh tentam.\n\n")
     espaco = LIMITE_MENSAGEM - len(cabecalho)
     return cabecalho + saida[-espaco:] if espaco > 0 else _cortar(cabecalho)
 

@@ -148,6 +148,15 @@ class NucleoTest(unittest.TestCase):
         self.assertTrue(texto.startswith("❌ deploy 0123456 falhou (deploy.sh)"))
         self.assertTrue(texto.rstrip().endswith("x"))  # o que importa é o fim do log
 
+    def test_mensagem_falha_diz_o_que_esta_rodando_por_etapa(self):
+        build = mensagem_falha(SHA, "t", "deploy.sh", "log").lower()
+        self.assertIn("a versão anterior deve continuar no ar", build)
+        saude = mensagem_falha(SHA, "t", "saúde", "log").lower()
+        self.assertIn("a versão nova está rodando e não ficou saudável", saude)
+        self.assertIn("seção 9 de docs/deploy-oracle.md", saude)
+        self.assertNotIn("versão anterior", saude)
+        self.assertIn("estado incerto", mensagem_falha(SHA, "t", "interrompido", "log").lower())
+
     def test_mensagens_preservam_acentos(self):
         texto = mensagem_falha(SHA, "correção de ação", "saúde", "não subiu")
         self.assertIn("correção de ação", texto)
