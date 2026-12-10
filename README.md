@@ -160,6 +160,24 @@ flowchart LR
 
 A exportação vem **desligada por padrão** (`OTEL_ATIVO=false`): testes, CI e quem roda sem a stack não tentam exportar nada.
 
+### Vigia de alertas
+
+Um agente no PC acompanha os alertas de operação. A cada 5 minutos, `scripts/vigia_alertas.py` pergunta ao Grafana se há alerta novo. Se houver, ele cria um worktree a partir de `origin/main` e chama o Claude Code sem interface (`claude -p`, com as instruções de `scripts/vigia-alertas.prompt.md`). O agente investiga métricas, logs, traces e código:
+
+- **a causa é código do repositório:** corrige, roda os testes e abre um PR (nunca faz merge nem push na `main`);
+- **a causa é outra** (app desligado, Binance ou Telegram fora, segredo faltando): não mexe em nada e diz o que fazer.
+
+O diagnóstico chega no bot de ops: `🔎 Coleta parada (dev) — desde 08/12 23:56 (Brasília)`, a causa e o link do PR ou o próximo passo. Cada disparo é tratado uma vez; se a regra resolver e voltar, conta como disparo novo. Os tokens do Telegram, da IA e do banco e a senha admin do Grafana não são repassados ao agente: em dev ele lê o Grafana como anônimo (Viewer) e em prd com um token de service account Viewer (`GRAFANA_VIGIA_TOKEN`). Ele só pode dar push da própria branch, e a `main` continua protegida no GitHub.
+
+```powershell
+# pré-requisitos: Claude Code e gh logados (winget install GitHub.cli; gh auth login), Doppler logado
+.\scripts\instalar-vigia.ps1 -Ambiente dev -Agora   # registra no Agendador e roda uma vez
+.\scripts\instalar-vigia.ps1 -Ambiente prd          # produção: túnel ssh -L 3001:localhost:3000 aberto
+.\scripts\instalar-vigia.ps1 -Ambiente dev -Remover
+```
+
+Logs, estado e worktrees ficam em `%LOCALAPPDATA%\btc-monitor\vigia`. Testes: `python -m unittest discover -s scripts -p "test_*.py"` (também rodam no CI, no job de lint).
+
 ## Tópicos e eventos
 
 | Tópico | Partições | Chave | Valor | Consumidores |
@@ -381,6 +399,7 @@ src/main/java/com/example/bc_monitor
                 MensagemAlerta, MensagemResumo, GraficoResumo, Metricas
 
 observabilidade/   Collector, Prometheus, Loki e Grafana (datasources, dashboard e alertas como código)
+scripts/           deploy.sh e o vigia de alertas (vigia_alertas.py, prompt do agente, instalador do Agendador)
 ```
 
 ## Roadmap

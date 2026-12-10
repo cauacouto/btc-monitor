@@ -152,6 +152,22 @@ traces ficam em memória no Jaeger e somem quando o contêiner reinicia.
 
 A stack de observabilidade usa uns 1,5 GB de RAM, dentro da folga da VM de 12 GB.
 
+**Vigia de alertas em produção.** O vigia roda no seu PC, não na VM. Ele usa a porta 3001 para não colidir
+com o Grafana de dev:
+
+```bash
+ssh -L 3001:localhost:3000 ubuntu@IP_DA_VM
+```
+
+1. No Grafana de produção, crie um service account com papel **Viewer**: *Administration → Users and access →
+   Service accounts*. Gere um token e cadastre-o no Doppler `prd` como `GRAFANA_VIGIA_TOKEN`. O agente usa
+   só esse token, nunca a senha admin.
+2. Registre o vigia com `.\scripts\instalar-vigia.ps1 -Ambiente prd`. Ele lê os alertas em `localhost:3001` com a senha
+   `GRAFANA_ADMIN_PASSWORD` do Doppler `prd`.
+
+Com o túnel fechado, o vigia não faz nada até reabrir. O agente só investiga pelo Grafana e abre PR; ele
+nunca acessa a VM. Detalhes no README, em *Vigia de alertas*.
+
 ## 8. Operação
 
 | Tarefa | Comando |

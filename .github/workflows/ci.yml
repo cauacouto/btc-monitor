@@ -35,6 +35,9 @@ jobs:
       - name: Checkstyle
         run: ./mvnw -B -ntp checkstyle:check
 
+      - name: Testes do vigia de alertas
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
+
   testes:
     name: Testes unitários e cobertura
     runs-on: ubuntu-latest
