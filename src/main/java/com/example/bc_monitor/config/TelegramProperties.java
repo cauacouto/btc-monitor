@@ -10,6 +10,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param chatId                     chat que recebe alertas e resumo
  * @param baseUrl                    API do Telegram (trocável em teste)
  * @param idadeMaximaAlertaMinutos   alerta mais velho que isso (backlog depois de a app ficar fora) não é enviado
+ * @param ambiente                   {@code prd} em produção; qualquer outro valor (ou vazio) conta como fora de produção
+ * @param botProducao                @ do bot que publica em produção: só ele publica em prd, e só em prd
  */
 @ConfigurationProperties("telegram")
 public record TelegramProperties(
@@ -17,8 +19,12 @@ public record TelegramProperties(
         String botToken,
         String chatId,
         String baseUrl,
-        int idadeMaximaAlertaMinutos
+        int idadeMaximaAlertaMinutos,
+        String ambiente,
+        String botProducao
 ) {
+
+    private static final String PRODUCAO = "prd";
 
     public TelegramProperties {
         if (baseUrl == null || baseUrl.isBlank()) {
@@ -27,6 +33,14 @@ public record TelegramProperties(
         if (idadeMaximaAlertaMinutos <= 0) {
             throw new IllegalArgumentException("telegram.idade-maxima-alerta-minutos precisa ser positivo");
         }
+        if (!temValor(botProducao)) {
+            throw new IllegalArgumentException("telegram.bot-producao é obrigatório");
+        }
+    }
+
+    /** Só {@code prd} é produção: ambiente vazio ou desconhecido fica do lado seguro. */
+    public boolean producao() {
+        return ambiente != null && PRODUCAO.equalsIgnoreCase(ambiente.strip());
     }
 
     /** Ligado e com token e chat preenchidos. */

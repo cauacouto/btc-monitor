@@ -48,7 +48,7 @@ class TelegramClientTest {
     void falhaDeRedeNaoVazaOTokenNaMensagem() {
         String token = "123456:SEGREDO-de-teste";
         // porta 1 recusa a conexão na hora; a exceção do RestClient cita a URL com o token
-        TelegramProperties props = new TelegramProperties(true, token, "42", "http://127.0.0.1:1", 30);
+        TelegramProperties props = new TelegramProperties(true, token, "42", "http://127.0.0.1:1", 30, "dev", "Cryptooiabot");
         TelegramClient client = new TelegramClient(RestClient.builder(), props, new Metricas(new SimpleMeterRegistry()));
 
         assertThatThrownBy(() -> client.enviar("oi"))

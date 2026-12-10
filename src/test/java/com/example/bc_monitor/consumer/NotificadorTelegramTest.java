@@ -34,7 +34,7 @@ class NotificadorTelegramTest {
     private final TelegramClient telegram = mock(TelegramClient.class);
     private final AlertaRepository repositorio = mock(AlertaRepository.class);
     private final NotificadorTelegram notificador = new NotificadorTelegram(telegram, repositorio,
-            Clock.fixed(AGORA, ZoneOffset.UTC), new TelegramProperties(true, "t", "c", "https://x", 30));
+            Clock.fixed(AGORA, ZoneOffset.UTC), new TelegramProperties(true, "t", "c", "https://x", 30, "dev", "Cryptooiabot"));
 
     private Alerta alerta;
 

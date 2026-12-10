@@ -299,7 +299,7 @@ doppler run -- ./mvnw spring-boot:run          # PowerShell: doppler run -- .\mv
 
 | Variável | Obrigatória | Para quê |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | para alertas e resumo | bot do @BotFather e o chat que recebe as mensagens |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | para alertas e resumo | bot do @BotFather e o chat que recebe as mensagens. Fora de produção use um bot de dev: o de produção (@Cryptooiabot) só publica com `AMBIENTE=prd` |
 | `GROQ_API_KEY` | não | primeiro provedor de IA |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | não | segundo provedor de IA |
 | `OPENROUTER_API_KEY` | não | terceiro provedor de IA |
@@ -349,7 +349,8 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `btc.topicos.*` | `btc.precos`, `btc.variacoes`, `btc.alertas` | nomes dos tópicos |
 | `OTEL_ATIVO` (env) | `false` | liga a exportação de traces, métricas e logs |
 | `OTEL_ENDPOINT` (env) | `http://localhost:4318` | endereço OTLP/HTTP do Collector |
-| `AMBIENTE` (env) | `dev` | vira `deployment.environment.name` nos sinais |
+| `AMBIENTE` (env) | `dev` | vira `deployment.environment.name` nos sinais e ativa a trava do Telegram: com `prd` só o bot de produção publica; com qualquer outro valor, ele é recusado e a app não sobe |
+| `telegram.bot-producao` | `Cryptooiabot` | @ do bot de produção que a trava confere no `getMe` (fixo no código, sem variável de ambiente) |
 
 ## Testes e qualidade
 
