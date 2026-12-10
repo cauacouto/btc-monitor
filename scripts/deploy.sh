@@ -3,8 +3,16 @@
 #   ./scripts/deploy.sh          sobe o topo da main
 #   ./scripts/deploy.sh <sha>    sobe exatamente esse commit da main (usado pelo deploy automático)
 # Segredos vêm do Doppler (doppler run). Sem Doppler instalado, cai para um .env local.
+# Saída: 0 ok, 1 erro, 2 SHA inválido, 3 o repo já está à frente do SHA pedido (nada a subir).
 set -eu
 cd "$(dirname "$0")/.."
+
+# como root, a trava e os arquivos do .git ficariam do root e o deploy automático
+# (que roda com o usuário normal) quebraria
+if [ "$(id -u)" -eq 0 ]; then
+    echo "não rode como root (nem com sudo): use o seu usuário, que está no grupo docker"
+    exit 1
+fi
 
 if [ "$#" -gt 0 ]; then
     case "$1" in
@@ -46,6 +54,12 @@ done
 if [ "$#" -gt 0 ]; then
     git fetch -q origin main
     git merge --ff-only "$1"
+    pedido="$(git rev-parse "$1^{commit}")"
+    if [ "$(git rev-parse HEAD)" != "$pedido" ]; then
+        # ex.: um deploy manual levou a VM a um commit mais novo enquanto este esperava a trava
+        echo "HEAD já está à frente de $1: nada a subir"
+        exit 3
+    fi
 else
     git pull --ff-only
 fi

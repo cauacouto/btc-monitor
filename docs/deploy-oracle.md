@@ -213,20 +213,29 @@ A primeira rodada sobe a `main` atual, o que não muda nada se ela já estiver n
 | Ver as rodadas | `journalctl -u btc-monitor-deploy -f` |
 | Saída do último deploy | `~/.local/state/btc-monitor/deploy-saida.log` |
 | Estado (o que está no ar, o que falhou) | `~/.local/state/btc-monitor/deploy.json` |
-| Pausar / religar | `sudo systemctl stop btc-monitor-deploy.timer` / `sudo systemctl start btc-monitor-deploy.timer` |
+| Pausar (vale também depois de reiniciar a VM) / religar | `sudo systemctl disable --now btc-monitor-deploy.timer` / `sudo systemctl enable --now btc-monitor-deploy.timer` |
+| Atualizar as units (quando `deploy/systemd/*` mudar) | rodar `./scripts/instalar-deploy-automatico.sh` de novo: o deploy só atualiza o código, não as units |
 
 **Quando falha:** se o build quebra, a versão anterior continua no ar. Se a app nova sobe mas não fica
-saudável, ela fica rodando e você recebe o ❌ com o motivo. Um commit que falhou não é tentado de novo:
-o próximo merge dispara outra tentativa, ou rode `./scripts/deploy.sh` à mão.
+saudável, ela fica rodando e você recebe o ❌ com o motivo. Se o deploy passa de 40 minutos, ele é
+interrompido e o aviso diz que o estado é incerto (confira com `docker compose ps`). Um commit que falhou
+não é tentado de novo: o próximo merge dispara outra tentativa, ou rode `./scripts/deploy.sh` à mão.
+Se o `git fetch`, a API do GitHub ou o próprio script falharem por 1 hora seguida, chega um ⚠️ no ops, e
+um 🔁 quando voltar.
+
+Rode o `deploy.sh` sempre com o seu usuário, nunca com `sudo`: o script recusa root, porque arquivos do
+`.git` com dono root quebrariam o deploy automático.
 
 **Voltar para uma versão anterior:**
 
 ```bash
-sudo systemctl stop btc-monitor-deploy.timer         # senão ele sobe a main de novo
+sudo systemctl disable --now btc-monitor-deploy.timer   # senão o próximo merge desfaz a volta
+# espera terminar uma rodada que já esteja em andamento
+while systemctl is-active -q btc-monitor-deploy.service; do sleep 5; done
 git checkout <sha que funcionava>
-doppler run -- docker compose -f docker-compose.prod.yml up -d --build
+doppler run -- flock .git/deploy.lock docker compose -f docker-compose.prod.yml up -d --build
 # quando a correção entrar na main:
-git checkout main && sudo systemctl start btc-monitor-deploy.timer
+git checkout main && sudo systemctl enable --now btc-monitor-deploy.timer
 ```
 
 **Carga:** uma rodada sem novidade é um `git fetch` e um processo Python de menos de 1 segundo, então a

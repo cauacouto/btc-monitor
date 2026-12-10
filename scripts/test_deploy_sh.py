@@ -94,6 +94,27 @@ class DeployShTest(unittest.TestCase):
         self.assertEqual(self._head(), self.a)
         self.assertFalse(self.log_docker.exists())
 
+    def test_sha_ja_superado_sai_com_3_sem_subir(self):
+        self.assertEqual(self._deploy().returncode, 0)  # deploy manual já levou a VM até C
+        self.log_docker.unlink()
+        r = self._deploy(self.b)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertEqual(self._head(), self.c)
+        self.assertFalse(self.log_docker.exists())
+
+    def test_root_e_recusado(self):
+        bin_root = self.tmp / "bin-root"
+        bin_root.mkdir()
+        falso = bin_root / "id"
+        falso.write_text('#!/bin/sh\n[ "$1" = "-u" ] && { echo 0; exit 0; }\nexec /usr/bin/id "$@"\n')
+        falso.chmod(0o755)
+        self.env["PATH"] = f"{bin_root}{os.pathsep}{self.env['PATH']}"
+        r = self._deploy(self.b)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("root", r.stdout + r.stderr)
+        self.assertEqual(self._head(), self.a)
+        self.assertFalse((self.vm / ".git" / "deploy.lock").exists())
+
     def test_limpa_cache_de_build_antigo(self):
         r = self._deploy(self.b)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

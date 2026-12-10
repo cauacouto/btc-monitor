@@ -11,6 +11,7 @@ Type=oneshot
 User=__USUARIO__
 # a pasta importa: o service token do Doppler está ligado a ela (doppler configure --scope)
 WorkingDirectory=__REPO__
-ExecStart=__DOPPLER__ run -- __PYTHON__ __REPO__/scripts/deploy_automatico.py --repo __REPO__
-# build na VM + 3 min de checagem de saúde; o script desiste do deploy.sh em 40 min
-TimeoutStartSec=45min
+# só os segredos do bot de ops entram no script; o deploy.sh busca os dele no próprio doppler run
+ExecStart=__DOPPLER__ run --only-secrets OPS_TELEGRAM_BOT_TOKEN,OPS_TELEGRAM_CHAT_ID --no-exit-on-missing-only-secrets -- __PYTHON__ __REPO__/scripts/deploy_automatico.py --repo __REPO__
+# deploy.sh até 40 min (+1 min para o timeout matar), saúde ~3 min, git/API/Telegram: folga até 50
+TimeoutStartSec=50min
