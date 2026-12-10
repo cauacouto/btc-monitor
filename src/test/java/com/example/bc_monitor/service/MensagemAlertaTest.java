@@ -14,48 +14,25 @@ class MensagemAlertaTest {
     // 17:32 UTC = 14:32 em Brasília
     private static final Instant DETECTADO = Instant.parse("2026-12-07T17:32:00Z");
 
-    private static MovimentoRelevante alerta(String simbolo, Movimento direcao, String referencia, String atual,
-                                             String variacao) {
-        return new MovimentoRelevante(1L, simbolo, direcao, new BigDecimal(referencia), new BigDecimal(atual),
-                new BigDecimal(variacao), 60, DETECTADO);
-    }
-
     @Test
-    void formataQuedaEmLinhas() {
-        assertThat(MensagemAlerta.formatar(alerta("BTCUSDT", Movimento.CAIU, "91500", "88645.2", "-3.1200")))
-                .isEqualTo("<b>Alerta de queda</b> · #BTC\n"
-                        + "🔴 −3,1% em 60 min\n"
-                        + "Preço: US$ 88.645,20\n"
-                        + "Máx. da janela: US$ 91.500,00\n"
+    void formataQuedaContraMaximaDaJanela() {
+        MovimentoRelevante alerta = new MovimentoRelevante(1L, "BTCUSDT", Movimento.CAIU,
+                new BigDecimal("91500"), new BigDecimal("88645.2"), new BigDecimal("-3.1200"), 60, DETECTADO);
+
+        assertThat(MensagemAlerta.formatar(alerta)).isEqualTo(
+                "📉 <b>BTCUSDT</b> caiu 3,12% em 60 min\n"
+                        + "Máx. da janela: US$ 91.500,00 → agora: US$ 88.645,20\n"
                         + "<i>07/12 14:32 (Brasília)</i>");
     }
 
     @Test
-    void formataAltaEmLinhasArredondandoParaCima() {
-        assertThat(MensagemAlerta.formatar(alerta("XRPUSDT", Movimento.SUBIU, "2.1834", "2.25", "3.0503")))
-                .isEqualTo("<b>Alerta de alta</b> · #XRP\n"
-                        + "🟢 +3,1% em 60 min\n"
-                        + "Preço: US$ 2,25\n"
-                        + "Mín. da janela: US$ 2,1834\n"
-                        + "<i>07/12 14:32 (Brasília)</i>");
-    }
+    void formataAltaContraMinimaDaJanela() {
+        MovimentoRelevante alerta = new MovimentoRelevante(2L, "XRPUSDT", Movimento.SUBIU,
+                new BigDecimal("2.1834"), new BigDecimal("2.25"), new BigDecimal("3.0503"), 60, DETECTADO);
 
-    @Test
-    void meioArredondaParaCima() {
-        assertThat(MensagemAlerta.formatar(alerta("BTCUSDT", Movimento.SUBIU, "100", "102.45", "2.45")))
-                .contains("🟢 +2,5% em 60 min\n");
-    }
-
-    @Test
-    void simboloSemUsdtFicaInteiro() {
-        assertThat(MensagemAlerta.formatar(alerta("BTCBRL", Movimento.SUBIU, "100", "103", "3")))
-                .startsWith("<b>Alerta de alta</b> · #BTCBRL\n");
-    }
-
-    @Test
-    void simboloSoUsdtNaoFicaVazio() {
-        assertThat(MensagemAlerta.formatar(alerta("USDT", Movimento.SUBIU, "1", "1.03", "3")))
-                .startsWith("<b>Alerta de alta</b> · #USDT\n");
+        assertThat(MensagemAlerta.formatar(alerta))
+                .startsWith("📈 <b>XRPUSDT</b> subiu 3,05% em 60 min\n")
+                .contains("Mín. da janela: US$ 2,1834 → agora: US$ 2,25\n");
     }
 
     @Test
@@ -69,6 +46,6 @@ class MensagemAlertaTest {
         MovimentoRelevante alerta = new MovimentoRelevante(3L, "A<B&C", Movimento.SUBIU,
                 BigDecimal.ONE, BigDecimal.TEN, new BigDecimal("900"), 60, DETECTADO);
 
-        assertThat(MensagemAlerta.formatar(alerta)).contains("#A&lt;B&amp;C");
+        assertThat(MensagemAlerta.formatar(alerta)).contains("<b>A&lt;B&amp;C</b>");
     }
 }

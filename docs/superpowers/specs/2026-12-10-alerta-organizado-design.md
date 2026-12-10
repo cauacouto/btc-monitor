@@ -2,6 +2,8 @@
 
 **Data:** 2026-12-10 · **Tamanho:** mudança pequena (só a formatação do alerta)
 
+> **Revertido em 2026-12-10.** Implementado no PR #12 e desfeito depois de o usuário ver o formato no chat de dev: o alerta voltou ao formato de 3 linhas.
+
 ## Por quê
 
 Com o canal público (CryptoPulse), o alerta precisa ser lido de relance. O usuário gostou de um

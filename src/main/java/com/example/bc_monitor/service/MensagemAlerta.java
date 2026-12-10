@@ -16,11 +16,9 @@ import static com.example.bc_monitor.client.TelegramClient.escaparHtml;
 /**
  * Texto (HTML do Telegram) de um alerta. Lógica pura, sem Spring, para testar a formatação.
  * <pre>
- * <b>Alerta de queda</b> · #BTC
- * 🔴 −3,1% em 60 min
- * Preço: US$ 88.645,20
- * Máx. da janela: US$ 91.500,00
- * <i>07/12 14:32 (Brasília)</i>
+ * 📉 BTCUSDT caiu 3,12% em 60 min
+ * Máx. da janela: US$ 91.500,00 → agora: US$ 88.645,20
+ * 14:32 (Brasília)
  * </pre>
  */
 public final class MensagemAlerta {
@@ -30,36 +28,19 @@ public final class MensagemAlerta {
     private static final Locale PT_BR = Locale.forLanguageTag("pt-BR");
     private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(BRASILIA);
     private static final BigDecimal CEM = BigDecimal.valueOf(100);
-    private static final String SUFIXO_COTACAO = "USDT";
 
     private MensagemAlerta() { }
 
     public static String formatar(MovimentoRelevante alerta) {
         boolean subiu = alerta.direcao() == Movimento.SUBIU;
-        String titulo = subiu ? "Alerta de alta" : "Alerta de queda";
-        String icone = subiu ? "🟢" : "🔴";
-        // menos tipográfico (U+2212), não o hífen
-        String sinal = subiu ? "+" : "−";
+        String icone = subiu ? "📈" : "📉";
+        String verbo = subiu ? "subiu" : "caiu";
         String referencia = subiu ? "Mín. da janela" : "Máx. da janela";
 
-        return "<b>" + titulo + "</b> · #" + escaparHtml(hashtag(alerta.simbolo())) + "\n"
-                + icone + " " + sinal + variacao(alerta.variacaoPercentual()) + " em " + alerta.janelaMinutos() + " min\n"
-                + "Preço: " + preco(alerta.precoAtual()) + "\n"
-                + referencia + ": " + preco(alerta.precoReferencia()) + "\n"
+        return icone + " <b>" + escaparHtml(alerta.simbolo()) + "</b> " + verbo + " "
+                + percentual(alerta.variacaoPercentual().abs()) + " em " + alerta.janelaMinutos() + " min\n"
+                + referencia + ": " + preco(alerta.precoReferencia()) + " → agora: " + preco(alerta.precoAtual()) + "\n"
                 + "<i>" + HORA.format(alerta.detectadoEm()) + " (Brasília)</i>";
-    }
-
-    /** {@code BTCUSDT} → {@code BTC}. Símbolo sem o sufixo (ou só o sufixo) fica inteiro. */
-    private static String hashtag(String simbolo) {
-        if (simbolo.endsWith(SUFIXO_COTACAO) && simbolo.length() > SUFIXO_COTACAO.length()) {
-            return simbolo.substring(0, simbolo.length() - SUFIXO_COTACAO.length());
-        }
-        return simbolo;
-    }
-
-    /** {@code 3,1%}: valor absoluto, uma casa, arredondando o meio para cima. */
-    private static String variacao(BigDecimal valor) {
-        return formato("#,##0.0").format(valor.abs()) + "%";
     }
 
     /** {@code 3,12%}: duas casas, padrão brasileiro. */
