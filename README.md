@@ -402,7 +402,7 @@ src/main/java/com/example/bc_monitor
 
 observabilidade/   Collector, Prometheus, Loki e Grafana (datasources, dashboard e alertas como código)
 scripts/           deploy.sh, deploy automático (deploy_automatico.py e instalador) e o vigia de alertas
-deploy/systemd/   units do timer do deploy automático
+deploy/systemd/    units do timer do deploy automático
 ```
 
 ## Roadmap
