@@ -152,11 +152,37 @@ Igual ao passo 9 de [deploy-oracle.md](deploy-oracle.md#9-deploy-automático): r
 `./scripts/instalar-deploy-automatico.sh`. Cada merge na `main` com CI verde sobe sozinho, e o
 resultado chega no bot de ops.
 
+## 6. Observabilidade no Grafana Cloud (opcional)
+
+Grafana, Prometheus, Loki e Jaeger não cabem nos 2 GB. Em vez deles, o app manda traces, métricas e
+logs em OTLP direto ao **Grafana Cloud**, no plano Free (sem cartão). A conta nova começa com 14 dias de
+teste do plano pago e volta sozinha para o Free depois. Na VM não sobe nada a mais, e nenhuma porta
+abre.
+
+1. Crie a conta em <https://grafana.com/auth/sign-up>.
+2. No Grafana: **Connections → Add new connection → OpenTelemetry (OTLP) → View connection details**.
+   Copie o endpoint (termina em `/otlp`) e gere um token.
+3. No Doppler `prd`, cadastre os valores sem aspas e sem o nome da variável na frente:
+
+   | Nome | Valor |
+   |---|---|
+   | `GRAFANA_OTLP_ENDPOINT` | `https://otlp-gateway-prod-....grafana.net/otlp` |
+   | `GRAFANA_OTLP_AUTH` | `Basic ...` (o valor do header `Authorization`) |
+   | `OTEL_ATIVO` | `true` |
+
+4. O próximo deploy aplica (ou rode `./scripts/deploy.sh` na VM). Em uns 2 minutos os dados aparecem em
+   **Explore**: métricas no Prometheus do Grafana Cloud (`btc_coletas_total`, `btc_preco`...), logs no Loki
+   (`{service_name="bc-monitor"}`) e traces no Tempo.
+
+O token do bot nunca vai junto: a URL do Telegram é mascarada nos spans (`/bot***/...`). Para desligar,
+`OTEL_ATIVO=false` no Doppler e um deploy.
+
 ## O que fica de fora no modo enxuto
 
-- **Grafana, Jaeger, Prometheus e Loki**, e com eles os alertas de operação do Grafana e o vigia de
-  alertas. O deploy automático continua avisando no bot de ops, inclusive se ficar parado por 1 hora.
-- Os logs ficam só no Docker: `docker compose -f docker-compose.prod.yml logs -f app`.
+- **Grafana, Jaeger, Prometheus e Loki na VM**, e com eles os alertas de operação do Grafana e o vigia
+  de alertas. O deploy automático continua avisando no bot de ops, inclusive se ficar parado por 1 hora.
+  Gráficos e logs ficam no Grafana Cloud (seção 6), se ligado.
+- Sem o Grafana Cloud, os logs ficam só no Docker: `docker compose -f docker-compose.prod.yml logs -f app`.
 
 Para ligar tudo de novo numa VM maior, veja "Modo completo" em [deploy-oracle.md](deploy-oracle.md#7-observabilidade).
 

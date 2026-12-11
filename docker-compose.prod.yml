@@ -96,9 +96,12 @@ services:
       OPENROUTER_API_KEY:
       OPENROUTER_MODELO:
       BINANCE_BASE_URL:
-      # observabilidade: traces, métricas e logs para o Collector (só no modo completo)
+      # observabilidade (OTEL_ATIVO=true): traces, métricas e logs em OTLP. Com GRAFANA_OTLP_ENDPOINT
+      # e GRAFANA_OTLP_AUTH no Doppler, vão direto ao Grafana Cloud (cabe no modo enxuto);
+      # sem eles, vão ao Collector do modo completo.
       OTEL_ATIVO: ${OTEL_ATIVO:-false}
-      OTEL_ENDPOINT: http://otel-collector:4318
+      OTEL_ENDPOINT: ${GRAFANA_OTLP_ENDPOINT:-http://otel-collector:4318}
+      OTEL_AUTH: ${GRAFANA_OTLP_AUTH:-}
       AMBIENTE: prd
       # heap em 60% do limite: medido, a app usa ~130 MB fora do heap (metaspace, threads, Java2D)
       JAVA_OPTS: -XX:MaxRAMPercentage=60 -Djava.awt.headless=true
