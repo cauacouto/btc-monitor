@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-VARIAVEIS_DO_MODO = ("COMPOSE_PROFILES", "OTEL_ATIVO", "APP_MEM_LIMIT", "KAFKA_HEAP_OPTS")
+VARIAVEIS_DO_MODO = ("COMPOSE_PROFILES", "OTEL_ATIVO", "APP_MEM_LIMIT", "KAFKA_HEAP_OPTS",
+                     "GRAFANA_OTLP_ENDPOINT", "GRAFANA_OTLP_AUTH")
 OBSERVABILIDADE = {"otel-collector", "jaeger", "prometheus", "loki", "grafana"}
 
 
@@ -65,6 +66,21 @@ class ComposeProdTest(unittest.TestCase):
         self.assertEqual(servicos["app"]["mem_limit"], str(640 * 1024 * 1024))
         self.assertEqual(servicos["kafka"]["environment"]["KAFKA_HEAP_OPTS"], "-Xms128m -Xmx256m")
         self.assertEqual(servicos["app"]["environment"]["OTEL_ATIVO"], "false")
+
+    def test_sem_grafana_cloud_o_otel_vai_para_o_collector(self):
+        ambiente = self._config()["services"]["app"]["environment"]
+        self.assertEqual(ambiente["OTEL_ENDPOINT"], "http://otel-collector:4318")
+        self.assertEqual(ambiente["OTEL_AUTH"], "")
+
+    def test_com_grafana_cloud_o_otel_vai_direto_com_autenticacao(self):
+        ambiente = self._config(GRAFANA_OTLP_ENDPOINT="https://otlp-gateway-prod-x.grafana.net/otlp",
+                                GRAFANA_OTLP_AUTH="Basic abc123")["services"]["app"]["environment"]
+        self.assertEqual(ambiente["OTEL_ENDPOINT"], "https://otlp-gateway-prod-x.grafana.net/otlp")
+        self.assertEqual(ambiente["OTEL_AUTH"], "Basic abc123")
+
+    def test_grafana_cloud_vazio_no_doppler_volta_para_o_collector(self):
+        ambiente = self._config(GRAFANA_OTLP_ENDPOINT="", GRAFANA_OTLP_AUTH="")["services"]["app"]["environment"]
+        self.assertEqual(ambiente["OTEL_ENDPOINT"], "http://otel-collector:4318")
 
 
 if __name__ == "__main__":
