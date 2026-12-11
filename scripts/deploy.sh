@@ -43,9 +43,14 @@ else
 fi
 
 # para antes de subir se faltar algum segredo obrigatório
+# (a senha do Grafana só no modo completo, com o perfil observabilidade)
 $COM_SEGREDOS sh -c '
 falta=""
-for v in DB_USER DB_PASSWORD TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID GRAFANA_ADMIN_PASSWORD; do
+obrigatorios="DB_USER DB_PASSWORD TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID"
+case ",${COMPOSE_PROFILES:-}," in
+    *,observabilidade,*) obrigatorios="$obrigatorios GRAFANA_ADMIN_PASSWORD" ;;
+esac
+for v in $obrigatorios; do
     eval "[ -n \"\${$v:-}\" ]" || falta="$falta $v"
 done
 [ -z "$falta" ] || { echo "faltam segredos:$falta"; exit 1; }

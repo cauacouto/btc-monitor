@@ -19,6 +19,8 @@ DOPPLER_FALSO = """#!/bin/sh
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
 export DB_USER=x DB_PASSWORD=x TELEGRAM_BOT_TOKEN=x TELEGRAM_CHAT_ID=x GRAFANA_ADMIN_PASSWORD=x
+# simula um segredo que não está no Doppler
+if [ -n "${SEM_SEGREDO:-}" ]; then unset "$SEM_SEGREDO"; fi
 exec "$@"
 """
 
@@ -114,6 +116,19 @@ class DeployShTest(unittest.TestCase):
         self.assertIn("root", r.stdout + r.stderr)
         self.assertEqual(self._head(), self.a)
         self.assertFalse((self.vm / ".git" / "deploy.lock").exists())
+
+    def test_modo_enxuto_nao_exige_senha_do_grafana(self):
+        self.env["SEM_SEGREDO"] = "GRAFANA_ADMIN_PASSWORD"
+        r = self._deploy(self.b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self._head(), self.b)
+
+    def test_modo_completo_exige_senha_do_grafana(self):
+        self.env.update(SEM_SEGREDO="GRAFANA_ADMIN_PASSWORD", COMPOSE_PROFILES="ui,observabilidade")
+        r = self._deploy(self.b)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("GRAFANA_ADMIN_PASSWORD", r.stdout + r.stderr)
+        self.assertEqual(self._head(), self.a)
 
     def test_limpa_cache_de_build_antigo(self):
         r = self._deploy(self.b)

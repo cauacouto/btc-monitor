@@ -1,8 +1,11 @@
 # Deploy na Oracle Cloud (Always Free)
 
-Roda tudo (app, Kafka e Postgres) numa VM ARM gratuita da Oracle, com `docker compose`.
-Nenhuma porta fica aberta para a internet além do SSH: a aplicação só faz conexões de saída
-(Binance, Telegram e provedores de IA).
+Roda tudo (app, Kafka, Postgres e a observabilidade) numa VM ARM gratuita da Oracle, com
+`docker compose` no **modo completo**. Nenhuma porta fica aberta para a internet além do SSH: a
+aplicação só faz conexões de saída (Binance, Telegram e provedores de IA).
+
+Para um teste de poucos meses sem CNPJ, há também o [deploy na AWS](deploy-aws.md), no modo enxuto
+(sem observabilidade, numa VM de 2 GB).
 
 ```
 VM Oracle A1 (Ubuntu, ARM)
@@ -90,7 +93,11 @@ ambiente (`doppler run`), sem nenhum arquivo de segredo no disco da VM.
    | `OPENROUTER_API_KEY` | não | terceiro provedor de IA |
    | `GROQ_MODELO`, `CLOUDFLARE_MODELO`, `OPENROUTER_MODELO` | não | só para trocar o modelo padrão |
    | `BINANCE_BASE_URL` | não | só se a Binance bloquear o IP |
-   | `GRAFANA_ADMIN_PASSWORD` | sim | senha do usuário `admin` do Grafana: `openssl rand -base64 24` |
+   | `COMPOSE_PROFILES` | sim, aqui | `observabilidade`: liga o modo completo (Collector, Jaeger, Prometheus, Loki e Grafana). Sem ele, o compose sobe no modo enxuto |
+   | `OTEL_ATIVO` | sim, aqui | `true`: a app manda traces, métricas e logs para o Collector |
+   | `APP_MEM_LIMIT` | sim, aqui | `768m` (o enxuto usa 640m) |
+   | `KAFKA_HEAP_OPTS` | sim, aqui | `-Xms256m -Xmx512m` (o enxuto usa 128m/256m) |
+   | `GRAFANA_ADMIN_PASSWORD` | sim, aqui | senha do usuário `admin` do Grafana: `openssl rand -base64 24`. O `deploy.sh` só exige com `COMPOSE_PROFILES=observabilidade` |
    | `OPS_TELEGRAM_BOT_TOKEN`, `OPS_TELEGRAM_CHAT_ID` | não | bot que recebe os alertas de operação do Grafana (aqui, o de dev); sem eles os alertas ficam só no Grafana |
 
    **Não crie os opcionais com valor vazio**: vazio substitui o padrão do `application.properties`.
@@ -146,9 +153,13 @@ Se aparecer `HTTP 451` ao falar com a Binance, o IP foi bloqueado. Cadastre no D
 
 ## 7. Observabilidade
 
-Traces, métricas e logs da aplicação vão para o OpenTelemetry Collector e de lá para o Jaeger, o
-Prometheus e o Loki. O Grafana junta os três. Nada disso tem porta aberta para a internet: abra um
-túnel do seu PC para a VM.
+Só no **modo completo** (as quatro variáveis do passo 4: `COMPOSE_PROFILES`, `OTEL_ATIVO`,
+`APP_MEM_LIMIT` e `KAFKA_HEAP_OPTS`). Traces, métricas e logs da aplicação vão para o OpenTelemetry
+Collector e de lá para o Jaeger, o Prometheus e o Loki. O Grafana junta os três. Nada disso tem porta
+aberta para a internet: abra um túnel do seu PC para a VM.
+
+Para voltar ao modo enxuto, apague as quatro variáveis do Doppler, rode o deploy e desligue o que sobrou:
+`docker compose -f docker-compose.prod.yml --profile observabilidade stop otel-collector jaeger prometheus loki grafana`.
 
 ```bash
 ssh -L 3000:localhost:3000 -L 16686:localhost:16686 ubuntu@IP_DA_VM

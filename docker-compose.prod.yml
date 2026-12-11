@@ -1,8 +1,15 @@
-# Produção (VM Oracle Always Free). Nenhuma porta aberta para a internet:
-# a app só faz conexões de saída (Binance, Telegram, IA). Kafka UI só por túnel SSH.
+# Produção. Nenhuma porta aberta para a internet: a app só faz conexões de saída
+# (Binance, Telegram, IA). Grafana, Jaeger e Kafka UI só por túnel SSH.
 #
 #   doppler run -- docker compose -f docker-compose.prod.yml up -d --build   (ou ./scripts/deploy.sh)
 #   docker compose -f docker-compose.prod.yml --profile ui up -d kafka-ui     # opcional
+#
+# Dois modos, escolhidos por variáveis no Doppler (prd):
+#   enxuto (padrão): só app, Kafka e Postgres, com pouca memória (~1,1 GB medido). Cabe numa VM de
+#                    2 GB (AWS t4g.small).
+#   completo: COMPOSE_PROFILES=observabilidade, OTEL_ATIVO=true, APP_MEM_LIMIT=768m,
+#             KAFKA_HEAP_OPTS="-Xms256m -Xmx512m". Liga Collector, Jaeger, Prometheus, Loki e Grafana
+#             (uns 3-4 GB no total; VM de 8 GB, como a Oracle A1).
 #
 # Segredos: variáveis de ambiente injetadas pelo Doppler (doppler run). Nenhum arquivo de
 # segredo no disco. Sem Doppler, um .env ao lado deste arquivo também funciona (ver .env.example).
@@ -54,7 +61,8 @@ services:
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       # 7 dias de histórico nos tópicos: o suficiente para reprocessar, sem encher o disco
       KAFKA_LOG_RETENTION_HOURS: 168
-      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+      # enxuto por padrão; o modo completo usa -Xms256m -Xmx512m
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms128m -Xmx256m}
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
@@ -88,11 +96,14 @@ services:
       OPENROUTER_API_KEY:
       OPENROUTER_MODELO:
       BINANCE_BASE_URL:
-      # observabilidade: traces, métricas e logs para o Collector
-      OTEL_ATIVO: "true"
+      # observabilidade: traces, métricas e logs para o Collector (só no modo completo)
+      OTEL_ATIVO: ${OTEL_ATIVO:-false}
       OTEL_ENDPOINT: http://otel-collector:4318
       AMBIENTE: prd
-    mem_limit: 768m
+      # heap em 60% do limite: medido, a app usa ~130 MB fora do heap (metaspace, threads, Java2D)
+      JAVA_OPTS: -XX:MaxRAMPercentage=60 -Djava.awt.headless=true
+    # enxuto: 640m (heap ~384m); o modo completo usa 768m
+    mem_limit: ${APP_MEM_LIMIT:-640m}
     depends_on:
       postgres:
         condition: service_healthy
@@ -100,12 +111,14 @@ services:
         condition: service_healthy
       otel-collector:
         condition: service_started
+        required: false   # no modo enxuto o Collector nem existe
     <<: *logs
 
-  # ---------- observabilidade ----------
+  # ---------- observabilidade (perfil "observabilidade": só no modo completo) ----------
   # Acesso só por túnel SSH:  ssh -L 3000:localhost:3000 -L 16686:localhost:16686 ubuntu@IP_DA_VM
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.165.0
+    profiles: [observabilidade]
     restart: unless-stopped
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
@@ -118,6 +131,7 @@ services:
     # 2.20: última com a API v1 que o datasource do Grafana 13 usa (a 2.21 removeu).
     # Guarda traces em memória: some o histórico de traces a cada restart do contêiner.
     image: jaegertracing/jaeger:2.20.0
+    profiles: [observabilidade]
     restart: unless-stopped
     ports:
       - "127.0.0.1:16686:16686"
@@ -126,6 +140,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.16.0
+    profiles: [observabilidade]
     restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -139,6 +154,7 @@ services:
 
   loki:
     image: grafana/loki:3.7.10
+    profiles: [observabilidade]
     restart: unless-stopped
     command: ["-config.file=/etc/loki/config.yaml"]
     volumes:
@@ -149,6 +165,7 @@ services:
 
   grafana:
     image: grafana/grafana:13.3.2
+    profiles: [observabilidade]
     restart: unless-stopped
     environment:
       # lidos do ambiente só ao criar o contêiner (doppler run); senha conferida pelo deploy.sh
