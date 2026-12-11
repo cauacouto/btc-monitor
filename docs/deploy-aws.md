@@ -61,45 +61,82 @@ EC2 → **Launch instance**:
 | Campo | Valor |
 |---|---|
 | Name | `btc-monitor` |
-| AMI | **Ubuntu Server 24.04 LTS**, arquitetura **64-bit (Arm)** |
+| AMI | **Ubuntu Server LTS** (24.04 ou 26.04), arquitetura **64-bit (Arm)** |
 | Instance type | **t4g.small** |
-| Key pair | crie uma (ed25519) e guarde o arquivo `.pem` |
-| Network → Security group | só **SSH (22)**, origem **My IP** |
-| Storage | **30 GiB gp3** |
-| Advanced details → Credit specification | **Standard** (veja abaixo) |
+| Key pair | crie uma (ED25519, formato `.pem`) e guarde o arquivo |
+| Network → Security group | só **SSH (22)**, origem **My IP**; HTTP/HTTPS desmarcados |
+| Storage | **30 GiB gp3**, com 3000 IOPS e 125 MiB/s (o padrão, que já vem no preço) |
+| Advanced details → Credit specification | **Standard** ("Padrão" na console em português; veja abaixo) |
+| Advanced details → User data | o script da seção 3 |
+
+**A t4g.small não aparece ou aparece bloqueada** ("The architecture (x86_64) of the selected AMI is
+not supported")? A AMI está em x86. A lista de tipos depende da arquitetura da imagem: troque a AMI
+para **64-bit (Arm)**. Confira também a região: na Irlanda a t4g.small custa US$ 0,0184/h, e
+US$ 0,0168/h é o preço dos EUA.
 
 **Credit specification: Standard.** As t4g acumulam créditos de CPU e, no modo *Unlimited* (o padrão),
 quando o crédito de CPU acaba a AWS cobra o excesso. No *Standard*, a VM só fica mais lenta. A app usa
 pouca CPU, e o build do deploy cabe nos créditos acumulados.
 
+**30 GB de disco:** as imagens Docker (Java, Kafka, Postgres e o cache do Maven do build) somadas ao
+sistema e ao swap não cabem nos 8 GB que vêm por padrão.
+
 Não precisa de Elastic IP: o IPv4 público automático basta. Ele muda se você parar e ligar a VM; nesse
 caso, use o novo no `ssh`.
 
-## 3. Preparar a VM
+## 3. Preparar a VM (User data)
+
+Cole este script em **Advanced details → User data**, como texto, sem marcar "já está codificado em
+base64". A VM o executa como root uma única vez, no primeiro boot: instala Docker, swap e o CLI do
+Doppler. Não ponha segredos aqui, porque o User data fica visível na console.
+
+```bash
+#!/bin/bash
+set -eux
+# o cloud-init roda sem HOME, e o instalador do Doppler precisa dele
+export HOME=/root
+# Docker + compose (script oficial)
+curl -fsSL https://get.docker.com | sh
+usermod -aG docker ubuntu
+# 2 GB de swap: o build do deploy (Maven dentro do Docker) não cabe só nos 2 GB de RAM
+fallocate -l 2G /swapfile
+chmod 600 /swapfile
+mkswap /swapfile
+swapon /swapfile
+echo '/swapfile none swap sw 0 0' >> /etc/fstab
+# CLI do Doppler (o token se configura depois, à mão)
+curl -Ls --tlsv1.2 --proto "=https" --retry 3 https://cli.doppler.com/install.sh | sh
+```
+
+No Windows, guarde a chave em `%USERPROFILE%\.ssh\btc-monitor.pem` e deixe só o seu usuário ler o
+arquivo. Sem isso, o `ssh` recusa a chave com "UNPROTECTED PRIVATE KEY FILE":
+
+```powershell
+icacls "$env:USERPROFILE\.ssh\btc-monitor.pem" /inheritance:r /grant:r "$($env:USERNAME):R"
+```
+
+Uns 3 minutos depois de a VM ficar *Running*, confira:
 
 ```bash
 ssh -i ~/.ssh/btc-monitor.pem ubuntu@IP_DA_VM
 
-# Docker + compose (script oficial)
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker ubuntu
-
-# 2 GB de swap: o build do deploy (Maven dentro do Docker) não cabe só nos 2 GB de RAM
-sudo fallocate -l 2G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-
-exit   # saia e entre de novo para o grupo docker valer
+cloud-init status                        # "status: done"
+docker compose version
+doppler --version
+swapon --show                            # /swapfile 2G
+curl -s -o /dev/null -w '%{http_code}\n' 'https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT'   # 200
 ```
+
+Com `status: error`, veja o motivo em `sudo tail -n 40 /var/log/cloud-init-output.log` e rode à mão
+o comando que falhou, com `sudo` na frente.
 
 O Ubuntu da AWS já vem com `unattended-upgrades` ligado.
 
 ## 4. Segredos, primeiro deploy e conferência
 
-Iguais aos passos 4, 5 e 6 de [deploy-oracle.md](deploy-oracle.md#4-segredos-no-doppler), com uma
-diferença: **no modo enxuto não se cadastra nada a mais**. Sem `COMPOSE_PROFILES`, o compose sobe só
+Iguais aos passos 4, 5 e 6 de [deploy-oracle.md](deploy-oracle.md#4-segredos-no-doppler), com duas
+diferenças: o CLI do Doppler já veio do User data (pule a instalação), e **no modo enxuto não se
+cadastra nada a mais**. Sem `COMPOSE_PROFILES`, o compose sobe só
 app, Kafka e Postgres, e o `deploy.sh` não exige `GRAFANA_ADMIN_PASSWORD`.
 
 Na primeira subida, confira a memória:
