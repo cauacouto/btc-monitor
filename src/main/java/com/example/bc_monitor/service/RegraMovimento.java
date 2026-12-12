@@ -67,7 +67,7 @@ public final class RegraMovimento {
      *   <li>nenhum alerta anterior, ou cooldown vencido → alerta</li>
      *   <li>dentro do cooldown → só se |variação| ≥ |último| × multiplicador</li>
      * </ul>
-     * O reforço é relativo ao último alerta (2,5% → 5% → 10%), então uma queda que continua
+     * O reforço é relativo ao último alerta (2% → 4% → 8%), então uma queda que continua
      * gera poucos avisos em vez de um a cada leitura.
      */
     public static boolean deveAlertar(Optional<Alerta> ultimo, Avaliacao nova, Instant agora,
