@@ -45,7 +45,7 @@
 
 A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas (BTC, ETH, SOL, BNB e XRP por padrão) e publica cada leitura no Kafka. A partir desse fluxo:
 
-- 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai mais de 2,5% numa janela de 60 minutos, o bot avisa no Telegram.
+- 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai mais de 2% numa janela de 60 minutos, o bot avisa no Telegram.
 - 📊 **Resumo diário às 21h (Brasília):** no fechamento do candle diário da Binance chega uma imagem com os números de cada moeda e uma análise curta escrita por IA (gpt-oss).
 - 🔭 **Observabilidade:** cada coleta vira um trace que atravessa o Kafka até o Telegram (Jaeger), com métricas de negócio, logs ligados aos traces e alertas de operação no Grafana.
 - 💸 **Custo zero:** roda numa VM *Always Free* da Oracle, com provedores de IA gratuitos e roteamento entre eles se um cair.
@@ -103,19 +103,19 @@ flowchart LR
 
 1. **Coleta:** um `@Scheduled` chama o `ColetaService`, que busca numa chamada só o ticker de todas as moedas e publica cada uma em `btc.precos`, com o símbolo como chave.
 2. **Variação:** o `AnalisadorVariacao` compara cada preço com o anterior e publica `SUBIU`, `CAIU` ou `ESTAVEL` em `btc.variacoes`.
-3. **Alerta:** o `DetectorMovimento` mantém por moeda uma janela deslizante de 60 minutos. Quando o preço atual se afasta 2,5% da mínima ou da máxima da janela, grava o alerta no Postgres e publica em `btc.alertas`. O `NotificadorTelegram` consome o tópico e manda a mensagem.
+3. **Alerta:** o `DetectorMovimento` mantém por moeda uma janela deslizante de 60 minutos. Quando o preço atual se afasta 2% da mínima ou da máxima da janela, grava o alerta no Postgres e publica em `btc.alertas`. O `NotificadorTelegram` consome o tópico e manda a mensagem.
 4. **Resumo diário:** às 00:05 UTC o `ResumoDiarioService` busca o candle diário fechado e as 24 velas de 1 hora de cada moeda, junta os alertas do dia, desenha a imagem e pede a análise à IA. O resultado vai para o Telegram e fica gravado em `resumo_diario`.
 
 ### Regra do alerta
 
 ```
-subida = (atual − mínima da janela) × 100 ÷ mínima     →  SUBIU se ≥ +2,5%
-queda  = (atual − máxima da janela) × 100 ÷ máxima     →  CAIU  se ≤ −2,5%
+subida = (atual − mínima da janela) × 100 ÷ mínima     →  SUBIU se ≥ +2%
+queda  = (atual − máxima da janela) × 100 ÷ máxima     →  CAIU  se ≤ −2%
 (se as duas passarem do limiar, vale a maior em valor absoluto)
 ```
 
 - **Cooldown por moeda e direção (60 min):** no máximo um alerta de alta e um de queda por hora para cada moeda. Ele fica no banco, então sobrevive a um restart.
-- **Reforço:** dentro do cooldown, a mesma moeda só alerta de novo se a variação dobrar (2,5% → 5% → 10%).
+- **Reforço:** dentro do cooldown, a mesma moeda só alerta de novo se a variação dobrar (2% → 4% → 8%).
 - **Aquecimento:** ao subir, a janela é preenchida com os candles de 1 minuto da Binance. A aplicação não fica cega na primeira hora depois de um deploy.
 - **Leitura atrasada** (mais de 2 min, como o acúmulo depois de a app ficar fora) alimenta a janela, mas nunca vira alerta. Alerta com mais de 30 min também não é enviado ao Telegram.
 
@@ -336,7 +336,7 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `btc.coleta.intervalo` | `30000` | intervalo entre coletas, em ms |
 | `btc.analise.limiar-estavel` | `0.01` | variação mínima, em %, para não ser `ESTAVEL` |
 | `btc.alerta.janela-minutos` | `60` | tamanho da janela deslizante |
-| `btc.alerta.limiar-percentual` | `2.5` | variação contra a mínima/máxima da janela que vira alerta |
+| `btc.alerta.limiar-percentual` | `2.0` | variação contra a mínima/máxima da janela que vira alerta |
 | `btc.alerta.cooldown-minutos` | `60` | tempo sem novo alerta da mesma moeda na mesma direção |
 | `btc.alerta.multiplicador-reforco` | `2` | dentro do cooldown, só alerta de novo se a variação multiplicar por isso |
 | `btc.alerta.atraso-maximo-segundos` | `120` | leitura mais velha que isso não gera alerta |
