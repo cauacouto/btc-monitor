@@ -1,6 +1,8 @@
 package com.example.bc_monitor;
 
+import com.example.bc_monitor.enums.TipoPublicacao;
 import com.example.bc_monitor.repository.AlertaRepository;
+import com.example.bc_monitor.repository.PublicacaoRepository;
 import com.example.bc_monitor.repository.ResumoDiarioRepository;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -34,11 +36,16 @@ class BcMonitorApplicationTests {
     @Autowired
     private ResumoDiarioRepository resumoDiarioRepository;
 
+    @Autowired
+    private PublicacaoRepository publicacaoRepository;
+
     @Test
     void contextoSobeEOSchemaDoFlywayBateComAsEntidades() {
         // consultas derivadas rodando de verdade no Postgres: tabelas, colunas e tipos conferem
         assertThat(alertaRepository.findByDetectadoEmGreaterThanEqualAndDetectadoEmLessThanOrderByDetectadoEm(
                 Instant.parse("2000-01-01T00:00:00Z"), Instant.parse("2000-01-02T00:00:00Z"))).isEmpty();
         assertThat(resumoDiarioRepository.existsByData(LocalDate.of(2000, 1, 1))).isFalse();
+        assertThat(publicacaoRepository.existsByTipoAndReferencia(TipoPublicacao.ABERTURA, LocalDate.of(2000, 1, 1)))
+                .isFalse();
     }
 }
