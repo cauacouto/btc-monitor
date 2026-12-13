@@ -44,6 +44,8 @@ public class ResumoSemanalService {
 
     private static final Duration HORARIO = Duration.ofHours(13);
     private static final Duration TOLERANCIA = Duration.ofHours(1);
+    /** A partir da rodada das 13:30 aceita publicar sem todas as moedas. */
+    private static final Duration ULTIMA_RODADA = Duration.ofMinutes(30);
     private static final int DIAS = 7;
     private static final int VELAS_4H = DIAS * 6;
 
@@ -101,6 +103,13 @@ public class ResumoSemanalService {
         List<ResumoMoeda> moedas = coletar(inicio, fim);
         if (moedas.isEmpty()) {
             log.error("sem dados da Binance para a semana até {}: fica para a próxima rodada", ultimoDia);
+            metricas.semanal(Metricas.SEM_DADOS);
+            return false;
+        }
+        // faltando moeda (falha passageira da Binance), o "Melhor/Pior" pode sair errado: espera a próxima
+        // rodada; na última (13:30) publica com o que tiver
+        if (moedas.size() < simbolos.size() && agora.isBefore(horario.plus(ULTIMA_RODADA))) {
+            log.warn("semana até {} com {} de {} moedas: espero a próxima rodada", ultimoDia, moedas.size(), simbolos.size());
             metricas.semanal(Metricas.SEM_DADOS);
             return false;
         }

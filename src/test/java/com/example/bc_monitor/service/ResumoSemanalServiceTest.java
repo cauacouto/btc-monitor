@@ -175,6 +175,22 @@ class ResumoSemanalServiceTest {
     }
 
     @Test
+    void moedaFaltandoEsperaAProximaRodadaEAceitaNaUltima() {
+        // falha passageira da Binance no BTC: às 10h não publica com o "Melhor" possivelmente errado;
+        // na última rodada (10h30) sai com o que tiver
+        when(binance.buscarKlines("BTCUSDT", "1d", INICIO, 7)).thenThrow(new org.springframework.web.client.RestClientException("timeout"));
+
+        assertThat(service(AGORA).publicar(DIA)).isFalse();
+        verify(telegram, never()).enviarFoto(any(), anyString());
+        assertThat(contador(Metricas.SEM_DADOS)).isEqualTo(1);
+
+        assertThat(service(Instant.parse("2026-12-20T13:30:30Z")).publicar(DIA)).isTrue();
+        ArgumentCaptor<String> legenda = ArgumentCaptor.forClass(String.class);
+        verify(telegram).enviarFoto(any(), legenda.capture());
+        assertThat(legenda.getValue()).contains("<b>ETH</b>").doesNotContain("<b>BTC</b>");
+    }
+
+    @Test
     void imagemRecusadaVaiSoTexto() {
         doThrow(new TelegramRecusouException("foto grande demais")).when(telegram).enviarFoto(any(), anyString());
 
