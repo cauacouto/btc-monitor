@@ -46,6 +46,7 @@
 A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas (BTC, ETH, SOL, BNB e XRP por padrão) e publica cada leitura no Kafka. A partir desse fluxo:
 
 - 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai mais de 2% numa janela de 60 minutos, o bot avisa no Telegram.
+- 🎯 **Marcos de preço:** avisa quando uma moeda cruza um número redondo (BTC a cada 1.000, ETH 50, SOL 5, BNB 25, XRP 0,05), sem repetir o mesmo marco em 24 h nem o que o alerta de 2% já disse.
 - ☀️ **Abertura do dia às 9h (Brasília):** preço das moedas, variação desde as 21h, alertas da madrugada e uma frase da IA, todo dia, inclusive fim de semana.
 - 📊 **Resumo diário às 21h (Brasília):** no fechamento do candle diário da Binance chega uma imagem com os números de cada moeda e uma análise curta escrita por IA (gpt-oss).
 - 🔭 **Observabilidade:** cada coleta vira um trace que atravessa o Kafka até o Telegram (Jaeger), com métricas de negócio, logs ligados aos traces e alertas de operação no Grafana.
@@ -94,6 +95,11 @@ flowchart LR
     D -->|"MovimentoRelevante"| T3[("btc.alertas")]
     T3 --> N["NotificadorTelegram"]
     N --> TG["Telegram"]
+    T1 --> DM["DetectorMarco<br/>números redondos"]
+    DM -->|"grava"| PG
+    DM -->|"MarcoAtingido"| T4[("btc.marcos")]
+    T4 --> NM["NotificadorMarco"]
+    NM --> TG
     C["ResumoDiarioScheduler<br/>21h Brasília"] --> R["ResumoDiarioService"]
     B -.->|"candles 1d e 1h"| R
     PG -.->|"alertas do dia"| R
@@ -105,6 +111,7 @@ flowchart LR
 1. **Coleta:** um `@Scheduled` chama o `ColetaService`, que busca numa chamada só o ticker de todas as moedas e publica cada uma em `btc.precos`, com o símbolo como chave.
 2. **Variação:** o `AnalisadorVariacao` compara cada preço com o anterior e publica `SUBIU`, `CAIU` ou `ESTAVEL` em `btc.variacoes`.
 3. **Alerta:** o `DetectorMovimento` mantém por moeda uma janela deslizante de 60 minutos. Quando o preço atual se afasta 2% da mínima ou da máxima da janela, grava o alerta no Postgres e publica em `btc.alertas`. O `NotificadorTelegram` consome o tópico e manda a mensagem.
+   - **Marco de preço:** o `DetectorMarco` guarda o último preço de cada moeda e, quando ele cruza um múltiplo do degrau, grava em `marco` e publica em `btc.marcos` (o `NotificadorMarco` manda ao Telegram). O mesmo marco não sai de novo em 24 h, e nada sai se o alerta de 2% avisou a mesma moeda e direção na última hora.
 4. **Resumo diário:** às 00:05 UTC o `ResumoDiarioService` busca o candle diário fechado e as 24 velas de 1 hora de cada moeda, junta os alertas do dia, desenha a imagem e pede a análise à IA. O resultado vai para o Telegram e fica gravado em `resumo_diario`.
 5. **Abertura do dia:** às 12:00 UTC o `AberturaService` busca o candle diário aberto de cada moeda (abertura = 21h de Brasília, fechamento = agora), junta os alertas da madrugada e pede uma frase à IA. A mensagem vai para o Telegram e fica gravada em `publicacao`.
 
@@ -184,9 +191,10 @@ Logs, estado e worktrees ficam em `%LOCALAPPDATA%\btc-monitor\vigia`. Testes: `p
 
 | Tópico | Partições | Chave | Valor | Consumidores |
 |---|---|---|---|---|
-| `btc.precos` | 3 | símbolo | `PrecoColetado` | `analisador-variacao`, `detector-movimento` |
+| `btc.precos` | 3 | símbolo | `PrecoColetado` | `analisador-variacao`, `detector-movimento`, `detector-marco` |
 | `btc.variacoes` | 3 | símbolo | `VariacaoCalculada` | — |
 | `btc.alertas` | 3 | símbolo | `MovimentoRelevante` | `notificador-telegram` |
+| `btc.marcos` | 3 | símbolo | `MarcoAtingido` | `notificador-marco` |
 
 Os tópicos são criados pelo próprio código (`@Bean NewTopic`). Mensagem que não desserializa é registrada no log e pulada (`ErrorHandlingDeserializer` + `DefaultErrorHandler`), sem travar o consumidor.
 
@@ -341,7 +349,9 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `btc.alerta.limiar-percentual` | `2.0` | variação contra a mínima/máxima da janela que vira alerta |
 | `btc.alerta.cooldown-minutos` | `60` | tempo sem novo alerta da mesma moeda na mesma direção |
 | `btc.alerta.multiplicador-reforco` | `2` | dentro do cooldown, só alerta de novo se a variação multiplicar por isso |
-| `btc.alerta.atraso-maximo-segundos` | `120` | leitura mais velha que isso não gera alerta |
+| `btc.alerta.atraso-maximo-segundos` | `120` | leitura mais velha que isso não gera alerta (nem marco) |
+| `btc.marco.degraus.<SÍMBOLO>` | BTC `1000`, ETH `50`, SOL `5`, BNB `25`, XRP `0.05` | intervalo entre marcos de cada moeda; sem degrau, sem marco |
+| `btc.marco.repeticao-horas` | `24` | o mesmo marco não é anunciado de novo antes disso |
 | `telegram.enabled` | `true` | desliga o envio de propósito |
 | `telegram.idade-maxima-alerta-minutos` | `30` | alerta mais velho que isso não é enviado |
 | `ia.provedores[n].*` | Groq, Cloudflare, OpenRouter | ordem, URL, chave e modelo de cada provedor |
@@ -349,7 +359,7 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `resumo.cron` | `0 5 0-3 * * *` (UTC) | quando tentar o resumo do dia que fechou |
 | `resumo.gerar-na-subida` | `true` | gera o resumo de ontem na subida se faltar |
 | `abertura.cron` | `0 0,15,30 12 * * *` (UTC) | quando tentar a abertura do dia (9h de Brasília); só publica entre 12:00 e 13:00 UTC |
-| `btc.topicos.*` | `btc.precos`, `btc.variacoes`, `btc.alertas` | nomes dos tópicos |
+| `btc.topicos.*` | `btc.precos`, `btc.variacoes`, `btc.alertas`, `btc.marcos` | nomes dos tópicos |
 | `OTEL_ATIVO` (env) | `false` | liga a exportação de traces, métricas e logs |
 | `OTEL_ENDPOINT` (env) | `http://localhost:4318` | endereço OTLP/HTTP do Collector |
 | `AMBIENTE` (env) | `dev` | vira `deployment.environment.name` nos sinais e ativa a trava do Telegram: com `prd` só o bot de produção publica; com qualquer outro valor, ele é recusado e a app não sobe |
