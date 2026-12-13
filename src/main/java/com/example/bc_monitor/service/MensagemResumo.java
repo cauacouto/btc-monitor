@@ -122,14 +122,19 @@ public final class MensagemResumo {
      * Tira markdown que o modelo insista em usar e corta texto longo demais na última frase.
      * Vazio vira {@code null} (= sem análise).
      */
+    /** Tira títulos ({@code #}) e negrito ({@code ** __}) que o modelo insiste em usar mesmo instruído a não usar. */
+    static String semMarkdown(String texto) {
+        return texto
+                .replaceAll("(?m)^#+\\s*", "")
+                .replace("**", "")
+                .replace("__", "");
+    }
+
     static String limparAnalise(String analise) {
         if (analise == null) {
             return null;
         }
-        String limpa = analise
-                .replaceAll("(?m)^#+\\s*", "")
-                .replace("**", "")
-                .replace("__", "")
+        String limpa = semMarkdown(analise)
                 .replaceAll("\\n{3,}", "\n\n")
                 .strip();
         if (limpa.isEmpty()) {
