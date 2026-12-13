@@ -19,6 +19,10 @@ concurrency:
 #   2. Testes      → unitários passando + cobertura mínima (80% linhas, 70% ramos) das regras de negócio
 #   3. Integração  → app sobe contra Postgres e Kafka reais (Flyway, entidades, beans)
 #   4. Segurança   → nenhuma vulnerabilidade HIGH/CRITICAL com correção disponível no jar, nenhum segredo no código
+#
+# Cache do Maven por job (chave com github.job): com uma chave só para os quatro, o primeiro job a
+# terminar (o lint, que baixa quase nada) gravava o cache e os outros baixavam tudo do Maven Central
+# a cada execução, até o Central responder 429 e derrubar o CI.
 jobs:
   lint:
     name: Lint (Checkstyle)
@@ -30,7 +34,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ github.job }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ github.job }}-
 
       - name: Checkstyle
         run: ./mvnw -B -ntp checkstyle:check
@@ -48,7 +59,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ github.job }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ github.job }}-
 
       # verify = testes + jacoco:check (falha abaixo do mínimo do pom.xml) + empacotamento
       - name: Testes, cobertura e build
@@ -105,7 +123,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ github.job }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ github.job }}-
 
       # A Binance bloqueia IPs dos EUA (runners do GitHub): a app sobe mesmo assim, só loga o aviso.
       - name: Teste de integração
@@ -121,7 +146,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ github.job }}-${{ hashFiles('**/pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ github.job }}-
 
       # O jar tem as versões exatas que vão para produção (o pom sozinho depende do BOM do Spring Boot).
       - name: Empacotar
