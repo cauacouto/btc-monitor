@@ -92,6 +92,12 @@ class MensagemAberturaTest {
     }
 
     @Test
+    void fraseDaIaPerdeOMarkdown() {
+        assertThat(MensagemAbertura.limparFrase("## Noite calma\n**BTC** firme e __ETH__ de lado."))
+                .isEqualTo("Noite calma BTC firme e ETH de lado.");
+    }
+
+    @Test
     void dadosParaIaTrazemMoedasEAlertas() {
         String json = MensagemAbertura.dadosParaIa(DIA, MOEDAS,
                 List.of(alerta("BTCUSDT", Movimento.SUBIU, "2.15", Instant.parse("2026-12-14T06:12:00Z"))));

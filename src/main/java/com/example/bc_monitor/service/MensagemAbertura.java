@@ -78,12 +78,12 @@ public final class MensagemAbertura {
         return texto.toString();
     }
 
-    /** Uma linha só, espaços colapsados, até {@value #LIMITE_FRASE} caracteres; vazia vira {@code null}. */
+    /** Sem markdown, uma linha só, espaços colapsados, até {@value #LIMITE_FRASE} caracteres; vazia vira {@code null}. */
     public static String limparFrase(String frase) {
         if (frase == null) {
             return null;
         }
-        String limpa = frase.replaceAll("\\s+", " ").trim();
+        String limpa = MensagemResumo.semMarkdown(frase).replaceAll("\\s+", " ").trim();
         if (limpa.isEmpty()) {
             return null;
         }
