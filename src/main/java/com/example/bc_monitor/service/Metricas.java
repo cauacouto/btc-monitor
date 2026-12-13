@@ -75,6 +75,11 @@ public class Metricas {
         registry.counter("btc.resumos", "resultado", resultado).increment();
     }
 
+    /** Marco de preço anunciado (a moeda cruzou um múltiplo do degrau). */
+    public void marco(String simbolo, Movimento direcao) {
+        registry.counter("btc.marcos", "simbolo", simbolo, "direcao", direcao.name()).increment();
+    }
+
     /** Tentativa de abertura do dia: enviado, sem_dados (Binance) ou falha (envio). */
     public void abertura(String resultado) {
         registry.counter("btc.aberturas", "resultado", resultado).increment();

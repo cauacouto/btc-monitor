@@ -1,5 +1,6 @@
 package com.example.bc_monitor.config;
 
+import com.example.bc_monitor.dto.MarcoAtingido;
 import com.example.bc_monitor.dto.MovimentoRelevante;
 import com.example.bc_monitor.dto.PrecoColetado;
 import com.example.bc_monitor.dto.VariacaoCalculada;
@@ -52,6 +53,18 @@ public class ProducerKafkaConfig {
     public KafkaTemplate<String, MovimentoRelevante> kafkaTemplateAlerta(
             ProducerFactory<String, MovimentoRelevante> producerFactoryAlerta) {
         return comObservacao(new KafkaTemplate<>(producerFactoryAlerta));
+    }
+
+    @Bean
+    public ProducerFactory<String, MarcoAtingido> producerFactoryMarco(
+            @Value("${spring.kafka.bootstrap-servers}") String bootstrapAddress) {
+        return new DefaultKafkaProducerFactory<>(configsComuns(bootstrapAddress));
+    }
+
+    @Bean
+    public KafkaTemplate<String, MarcoAtingido> kafkaTemplateMarco(
+            ProducerFactory<String, MarcoAtingido> producerFactoryMarco) {
+        return comObservacao(new KafkaTemplate<>(producerFactoryMarco));
     }
 
     /** Observação ligada: o trace atual viaja no header da mensagem e continua no consumidor. */

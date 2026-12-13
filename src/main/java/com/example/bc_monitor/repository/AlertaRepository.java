@@ -16,6 +16,9 @@ public interface AlertaRepository extends JpaRepository<Alerta, Long> {
      */
     Optional<Alerta> findTopBySimboloAndDirecaoOrderByDetectadoEmDesc(String simbolo, Movimento direcao);
 
+    /** Houve alerta de movimento da moeda nessa direção depois de {@code desde}? (o marco não repete o que ele já disse) */
+    boolean existsBySimboloAndDirecaoAndDetectadoEmAfter(String simbolo, Movimento direcao, Instant desde);
+
     /** Alertas de um intervalo [inicio, fim), em ordem: usado no resumo do dia. */
     List<Alerta> findByDetectadoEmGreaterThanEqualAndDetectadoEmLessThanOrderByDetectadoEm(Instant inicio, Instant fim);
 }
