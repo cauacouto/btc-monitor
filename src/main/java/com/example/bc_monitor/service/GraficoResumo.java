@@ -70,7 +70,19 @@ public final class GraficoResumo {
 
     private GraficoResumo() { }
 
+    /** Cartão do resumo diário. */
     public static byte[] desenhar(LocalDate dia, List<ResumoMoeda> moedas, int alertas) {
+        return desenhar("Resumo do mercado cripto",
+                DATA.format(dia) + "  ·  fechamento 21h (Brasília)  ·  Binance, cotação em USDT",
+                moedas, "Alertas no dia ", alertas);
+    }
+
+    /**
+     * Cartão com título, subtítulo e rótulo da contagem do rodapé à escolha (resumo diário ou da semana).
+     * As linhas das moedas são as mesmas: o período vem dos números de cada {@link ResumoMoeda}.
+     */
+    public static byte[] desenhar(String titulo, String subtitulo, List<ResumoMoeda> moedas,
+                                  String rotuloContagem, int contagem) {
         int altura = TOPO + moedas.size() * ALTURA_LINHA + RODAPE;
         BufferedImage imagem = new BufferedImage(LARGURA, altura, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = imagem.createGraphics();
@@ -83,25 +95,25 @@ public final class GraficoResumo {
             g.setColor(FUNDO);
             g.fillRect(0, 0, LARGURA, altura);
 
-            cabecalho(g, dia);
+            cabecalho(g, titulo, subtitulo);
             for (int i = 0; i < moedas.size(); i++) {
                 linha(g, moedas.get(i), TOPO + i * ALTURA_LINHA);
             }
-            rodape(g, moedas, alertas, altura);
+            rodape(g, moedas, rotuloContagem, contagem, altura);
         } finally {
             g.dispose();
         }
         return png(imagem);
     }
 
-    private static void cabecalho(Graphics2D g, LocalDate dia) {
+    private static void cabecalho(Graphics2D g, String titulo, String subtitulo) {
         g.setColor(TEXTO);
         g.setFont(fonte(Font.BOLD, 44));
-        g.drawString("Resumo do mercado cripto", MARGEM, 92);
+        g.drawString(titulo, MARGEM, 92);
 
         g.setColor(TEXTO_FRACO);
         g.setFont(fonte(Font.PLAIN, 24));
-        g.drawString(DATA.format(dia) + "  ·  fechamento 21h (Brasília)  ·  Binance, cotação em USDT", MARGEM, 136);
+        g.drawString(subtitulo, MARGEM, 136);
     }
 
     private static void linha(Graphics2D g, ResumoMoeda moeda, int y) {
@@ -213,7 +225,7 @@ public final class GraficoResumo {
         g.fillOval(xMarca - 7, y - 7, 14, 14);
     }
 
-    private static void rodape(Graphics2D g, List<ResumoMoeda> moedas, int alertas, int altura) {
+    private static void rodape(Graphics2D g, List<ResumoMoeda> moedas, String rotuloContagem, int contagem, int altura) {
         int y = altura - RODAPE + 50;
         g.setFont(fonte(Font.PLAIN, 22));
         int x = MARGEM;
@@ -226,7 +238,7 @@ public final class GraficoResumo {
             x = destaque(g, "Maior queda ", queda.ticker() + " " + MensagemResumo.percentualComSinal(queda.variacaoPercentual()),
                     corDaVariacao(queda), x, y);
         }
-        destaque(g, "Alertas no dia ", String.valueOf(alertas), TEXTO, x, y);
+        destaque(g, rotuloContagem, String.valueOf(contagem), TEXTO, x, y);
     }
 
     private static int destaque(Graphics2D g, String rotulo, String valor, Color cor, int x, int y) {
