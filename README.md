@@ -46,6 +46,7 @@
 A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas (BTC, ETH, SOL, BNB e XRP por padrão) e publica cada leitura no Kafka. A partir desse fluxo:
 
 - 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai mais de 2% numa janela de 60 minutos, o bot avisa no Telegram.
+- ☀️ **Abertura do dia às 9h (Brasília):** preço das moedas, variação desde as 21h, alertas da madrugada e uma frase da IA, todo dia, inclusive fim de semana.
 - 📊 **Resumo diário às 21h (Brasília):** no fechamento do candle diário da Binance chega uma imagem com os números de cada moeda e uma análise curta escrita por IA (gpt-oss).
 - 🔭 **Observabilidade:** cada coleta vira um trace que atravessa o Kafka até o Telegram (Jaeger), com métricas de negócio, logs ligados aos traces e alertas de operação no Grafana.
 - 💸 **Custo zero:** roda numa VM *Always Free* da Oracle, com provedores de IA gratuitos e roteamento entre eles se um cair.
@@ -105,6 +106,7 @@ flowchart LR
 2. **Variação:** o `AnalisadorVariacao` compara cada preço com o anterior e publica `SUBIU`, `CAIU` ou `ESTAVEL` em `btc.variacoes`.
 3. **Alerta:** o `DetectorMovimento` mantém por moeda uma janela deslizante de 60 minutos. Quando o preço atual se afasta 2% da mínima ou da máxima da janela, grava o alerta no Postgres e publica em `btc.alertas`. O `NotificadorTelegram` consome o tópico e manda a mensagem.
 4. **Resumo diário:** às 00:05 UTC o `ResumoDiarioService` busca o candle diário fechado e as 24 velas de 1 hora de cada moeda, junta os alertas do dia, desenha a imagem e pede a análise à IA. O resultado vai para o Telegram e fica gravado em `resumo_diario`.
+5. **Abertura do dia:** às 12:00 UTC o `AberturaService` busca o candle diário aberto de cada moeda (abertura = 21h de Brasília, fechamento = agora), junta os alertas da madrugada e pede uma frase à IA. A mensagem vai para o Telegram e fica gravada em `publicacao`.
 
 ### Regra do alerta
 
@@ -256,9 +258,9 @@ Os tópicos são criados pelo próprio código (`@Bean NewTopic`). Mensagem que 
 | `BigDecimal` com HALF_UP em preços e percentuais | `double` arredonda, e dinheiro parte sempre do texto da API |
 | Regra do alerta numa classe pura (`RegraMovimento`) | testada sem Kafka, banco nem Spring |
 | Cooldown consultado no banco, por moeda **e direção** | sobrevive a restart e evita o vai-e-volta SUBIU/CAIU num mercado agitado |
-| IA só no resumo, alertas determinísticos | alerta precisa ser imediato e previsível; IA é lenta e pode falhar |
+| IA só no resumo e na abertura, alertas determinísticos | alerta precisa ser imediato e previsível; IA é lenta e pode falhar |
 | Números do backend, texto da IA | um número inventado pela IA nunca substitui o dado real |
-| `resumo_diario` gravado só depois do envio | falha de envio faz a próxima rodada tentar de novo; uma data nunca sai duas vezes |
+| `resumo_diario` e `publicacao` gravados só depois do envio | falha de envio faz a próxima rodada tentar de novo; uma data nunca sai duas vezes |
 | Token do Telegram mascarado em toda exceção | o token vai na URL, e a exceção do `RestClient` cita a URL |
 | Corpo do Telegram em buffer, com `Content-Length` | o upload *chunked* da foto com legenda longa tinha a conexão resetada |
 | `Clock` injetado em tudo que depende de horário | janela, cooldown e "ontem" ficam testáveis |
@@ -346,6 +348,7 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `ia.timeout-segundos` / `ia.max-tokens` | `30` / `2000` | limites de cada chamada à IA |
 | `resumo.cron` | `0 5 0-3 * * *` (UTC) | quando tentar o resumo do dia que fechou |
 | `resumo.gerar-na-subida` | `true` | gera o resumo de ontem na subida se faltar |
+| `abertura.cron` | `0 0,15,30 12 * * *` (UTC) | quando tentar a abertura do dia (9h de Brasília); só publica entre 12:00 e 13:00 UTC |
 | `btc.topicos.*` | `btc.precos`, `btc.variacoes`, `btc.alertas` | nomes dos tópicos |
 | `OTEL_ATIVO` (env) | `false` | liga a exportação de traces, métricas e logs |
 | `OTEL_ENDPOINT` (env) | `http://localhost:4318` | endereço OTLP/HTTP do Collector |
