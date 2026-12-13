@@ -71,7 +71,9 @@ public class DetectorMarco {
             return;
         }
         ultimos.put(preco.simbolo(), preco);
-        if (anterior == null || atrasada(preco)) {
+        // sem anterior (subida), leitura atrasada ou buraco na coleta: o cruzamento, se houve,
+        // aconteceu num momento que não dá para afirmar; só registra o preço
+        if (anterior == null || atrasada(preco) || buraco(anterior, preco)) {
             return;
         }
 
@@ -100,6 +102,10 @@ public class DetectorMarco {
     private boolean atrasada(PrecoColetado preco) {
         Duration idade = Duration.between(preco.coletadoEm(), Instant.now(clock));
         return idade.compareTo(alertaProperties.atrasoMaximo()) > 0;
+    }
+
+    private boolean buraco(PrecoColetado anterior, PrecoColetado atual) {
+        return Duration.between(anterior.coletadoEm(), atual.coletadoEm()).compareTo(alertaProperties.atrasoMaximo()) > 0;
     }
 
     private void registrar(PrecoColetado preco, BigDecimal valor, Movimento direcao) {

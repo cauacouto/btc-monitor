@@ -161,7 +161,7 @@ flowchart LR
 +6148 ms   http post .../bot***/sendMessage Telegram (token mascarado no span)
 ```
 
-- **Métricas de negócio** (`Metricas`): coletas por resultado, preço por moeda, alertas por moeda e direção, envios ao Telegram, chamadas de IA por provedor, resumo enviado e resumo pendente. Além delas: latência da Binance, tempo nos consumidores, lag do Kafka e JVM.
+- **Métricas de negócio** (`Metricas`): coletas por resultado, preço por moeda, alertas e marcos de preço por moeda e direção, envios ao Telegram, chamadas de IA por provedor, resumo enviado, resumo pendente e abertura do dia. Além delas: latência da Binance, tempo nos consumidores, lag do Kafka e JVM.
 - **Logs** vão para o Loki com `trace_id` e `span_id`: no Grafana, do log de um erro se abre o trace dele, e do trace se abrem os logs.
 - **Dashboard como código** (`observabilidade/grafana/dashboards`, gerado por `gerar_dashboard.py`) com mercado, fluxo, Kafka, Telegram, IA, JVM e logs.
 - **Alertas de operação** provisionados no Grafana e enviados por um bot separado: coleta parada há 5 min, Telegram falhando, IA sem resposta, resumo do dia atrasado e consumidor Kafka atrasado.

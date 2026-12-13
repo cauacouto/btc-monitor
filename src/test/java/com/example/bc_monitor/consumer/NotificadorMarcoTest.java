@@ -1,10 +1,12 @@
 package com.example.bc_monitor.consumer;
 
 import com.example.bc_monitor.client.TelegramClient;
+import com.example.bc_monitor.config.AlertaProperties;
 import com.example.bc_monitor.config.TelegramProperties;
 import com.example.bc_monitor.dto.MarcoAtingido;
 import com.example.bc_monitor.entity.Marco;
 import com.example.bc_monitor.enums.Movimento;
+import com.example.bc_monitor.repository.AlertaRepository;
 import com.example.bc_monitor.repository.MarcoRepository;
 import com.example.bc_monitor.service.MensagemMarco;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +33,10 @@ class NotificadorMarcoTest {
 
     private final TelegramClient telegram = mock(TelegramClient.class);
     private final MarcoRepository repositorio = mock(MarcoRepository.class);
-    private final NotificadorMarco notificador = new NotificadorMarco(telegram, repositorio,
+    private final AlertaRepository alertas = mock(AlertaRepository.class);
+    // janela 60 min, limiar 2%, cooldown 60 min, reforço 2x, atraso máximo 120 s
+    private final AlertaProperties alertaProps = new AlertaProperties(60, new BigDecimal("2.0"), 60, new BigDecimal("2"), 120);
+    private final NotificadorMarco notificador = new NotificadorMarco(telegram, repositorio, alertas, alertaProps,
             Clock.fixed(AGORA, ZoneOffset.UTC), new TelegramProperties(true, "t", "c", "https://x", 30, "dev", "Cryptooiabot"));
 
     private Marco marco;
@@ -56,6 +61,19 @@ class NotificadorMarcoTest {
         verify(telegram).enviar(MensagemMarco.formatar(e));
         verify(repositorio).save(marco);
         assertThat(marco.getNotificadoEm()).isEqualTo(AGORA);
+    }
+
+    @Test
+    void alertaDe2GravadoDepoisDaDeteccaoCalaOMarco() {
+        // a mesma leitura disparou o alerta de 2% e o marco; o detector de marco consultou antes de o
+        // alerta ser gravado, mas quando o evento chega aqui o alerta já está no banco
+        Instant detectadoEm = AGORA.minusSeconds(5);
+        when(alertas.existsBySimboloAndDirecaoAndDetectadoEmAfter("BTCUSDT", Movimento.SUBIU,
+                detectadoEm.minus(Duration.ofMinutes(60)))).thenReturn(true);
+
+        notificador.notificar(evento(7L, detectadoEm));
+
+        verify(telegram, never()).enviar(anyString());
     }
 
     @Test

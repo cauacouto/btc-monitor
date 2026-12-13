@@ -127,6 +127,17 @@ class DetectorMarcoTest {
     }
 
     @Test
+    void buracoNaColetaSoRegistra() {
+        // a última leitura é de 10 min atrás (Binance fora, restart): o cruzamento aconteceu em algum
+        // momento do buraco, então não é anunciado
+        detector.analisar(leitura("47990", AGORA.minus(Duration.ofMinutes(10))));
+        detector.analisar(leitura("48010", AGORA));
+
+        verifyNoInteractions(producer);
+        verify(marcos, never()).save(any());
+    }
+
+    @Test
     void leituraForaDeOrdemEIgnorada() {
         detector.analisar(leitura("47990", AGORA));
         detector.analisar(leitura("48010", AGORA.minusSeconds(30)));
