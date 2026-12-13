@@ -32,4 +32,12 @@ public class TopicConfig {
                 .replicas(1)
                 .build();
     }
+
+    @Bean
+    public NewTopic topicoMarcos(@Value("${btc.topicos.marcos}") String nome) {
+        return TopicBuilder.name(nome)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
 }

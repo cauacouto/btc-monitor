@@ -2,6 +2,7 @@ package com.example.bc_monitor.config;
 
 import com.example.bc_monitor.client.TelegramClient.BotDoAmbienteErradoException;
 import com.example.bc_monitor.client.TelegramClient.TelegramRecusouException;
+import com.example.bc_monitor.dto.MarcoAtingido;
 import com.example.bc_monitor.dto.MovimentoRelevante;
 import com.example.bc_monitor.dto.PrecoColetado;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -72,6 +73,25 @@ public class ConsumerKafkaConfig {
 
         ConcurrentKafkaListenerContainerFactory<String, MovimentoRelevante> factory = new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(alertaConsumerFactory);
+        factory.setCommonErrorHandler(errorHandler);
+        factory.getContainerProperties().setObservationEnabled(true);
+        return factory;
+    }
+
+    @Bean
+    public ConsumerFactory<String, MarcoAtingido> marcoConsumerFactory() {
+        return criarFactory(MarcoAtingido.class, "notificador-marco");
+    }
+
+    /** Marcos: mesma política dos alertas (o destino também é o Telegram). */
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, MarcoAtingido> marcoListenerContainerFactory(
+            ConsumerFactory<String, MarcoAtingido> marcoConsumerFactory) {
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(new FixedBackOff(10_000L, 3));
+        errorHandler.addNotRetryableExceptions(TelegramRecusouException.class, BotDoAmbienteErradoException.class);
+
+        ConcurrentKafkaListenerContainerFactory<String, MarcoAtingido> factory = new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(marcoConsumerFactory);
         factory.setCommonErrorHandler(errorHandler);
         factory.getContainerProperties().setObservationEnabled(true);
         return factory;

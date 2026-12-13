@@ -1,7 +1,9 @@
 package com.example.bc_monitor;
 
+import com.example.bc_monitor.enums.Movimento;
 import com.example.bc_monitor.enums.TipoPublicacao;
 import com.example.bc_monitor.repository.AlertaRepository;
+import com.example.bc_monitor.repository.MarcoRepository;
 import com.example.bc_monitor.repository.PublicacaoRepository;
 import com.example.bc_monitor.repository.ResumoDiarioRepository;
 import org.junit.jupiter.api.Tag;
@@ -9,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -39,6 +42,9 @@ class BcMonitorApplicationTests {
     @Autowired
     private PublicacaoRepository publicacaoRepository;
 
+    @Autowired
+    private MarcoRepository marcoRepository;
+
     @Test
     void contextoSobeEOSchemaDoFlywayBateComAsEntidades() {
         // consultas derivadas rodando de verdade no Postgres: tabelas, colunas e tipos conferem
@@ -47,5 +53,9 @@ class BcMonitorApplicationTests {
         assertThat(resumoDiarioRepository.existsByData(LocalDate.of(2000, 1, 1))).isFalse();
         assertThat(publicacaoRepository.existsByTipoAndReferencia(TipoPublicacao.ABERTURA, LocalDate.of(2000, 1, 1)))
                 .isFalse();
+        assertThat(marcoRepository.existsBySimboloAndValorAndDetectadoEmAfter("BTCUSDT", new BigDecimal("48000"),
+                Instant.parse("2000-01-01T00:00:00Z"))).isFalse();
+        assertThat(alertaRepository.existsBySimboloAndDirecaoAndDetectadoEmAfter("BTCUSDT", Movimento.SUBIU,
+                Instant.parse("2000-01-01T00:00:00Z"))).isFalse();
     }
 }
