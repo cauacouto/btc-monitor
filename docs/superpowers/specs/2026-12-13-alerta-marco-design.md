@@ -37,8 +37,13 @@ Agora: US$ 1.449,10 · 14/12 15:32 (Brasília)
 - Objetivo: ~1 marco por moeda por dia, nunca dois avisos do mesmo marco em 24 h.
 - Não objetivo: marcos escolhidos pelo usuário do canal, degraus que se ajustam sozinhos ao preço,
   mudar o alerta de 2%.
-- Antiobjetivo: rajada de marcos com o preço oscilando em volta de um número; mensagem duplicada do
-  mesmo movimento (alerta de 2% + marco); marco anunciado na subida do app ou com leitura velha.
+- Antiobjetivo: rajada de marcos com o preço oscilando em volta de um número; marco repetindo um alerta
+  de 2% que **já saiu** (mesma moeda e direção na última hora); marco anunciado na subida do app ou com
+  leitura velha.
+- **Decisão do usuário (2026-12-13, após a revisão):** num movimento forte, o marco costuma sair
+  **antes** do alerta de 2% (o preço cruza o número redondo no meio do caminho; ~96% dos alertas do BTC).
+  As duas mensagens saem: o marco avisa cedo e o alerta confirma a força. Só o caso inverso (alerta antes)
+  é calado, inclusive quando os dois vêm da mesma leitura (o notificador reconsulta o alerta).
 
 ## Abordagens consideradas
 
