@@ -47,6 +47,7 @@ A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas 
 
 - 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai mais de 2% numa janela de 60 minutos, o bot avisa no Telegram.
 - 🎯 **Marcos de preço:** avisa quando uma moeda cruza um número redondo (BTC a cada 1.000, ETH 50, SOL 5, BNB 25, XRP 0,05), sem repetir o mesmo marco em 24 h nem o que o alerta de 2% já disse.
+- 🗓️ **Resumo da semana no domingo às 10h (Brasília):** o cartão das 5 moedas com a semana até sábado às 21h, melhor e pior moeda, quantos alertas e marcos saíram e uma análise curta da IA.
 - ☀️ **Abertura do dia às 9h (Brasília):** preço das moedas, variação desde as 21h, alertas da madrugada e uma frase da IA, todo dia, inclusive fim de semana.
 - 📊 **Resumo diário às 21h (Brasília):** no fechamento do candle diário da Binance chega uma imagem com os números de cada moeda e uma análise curta escrita por IA (gpt-oss).
 - 🔭 **Observabilidade:** cada coleta vira um trace que atravessa o Kafka até o Telegram (Jaeger), com métricas de negócio, logs ligados aos traces e alertas de operação no Grafana.
@@ -114,6 +115,7 @@ flowchart LR
    - **Marco de preço:** o `DetectorMarco` guarda o último preço de cada moeda e, quando ele cruza um múltiplo do degrau, grava em `marco` e publica em `btc.marcos` (o `NotificadorMarco` manda ao Telegram). O mesmo marco não sai de novo em 24 h, e nada sai se o alerta de 2% avisou a mesma moeda e direção na última hora.
 4. **Resumo diário:** às 00:05 UTC o `ResumoDiarioService` busca o candle diário fechado e as 24 velas de 1 hora de cada moeda, junta os alertas do dia, desenha a imagem e pede a análise à IA. O resultado vai para o Telegram e fica gravado em `resumo_diario`.
 5. **Abertura do dia:** às 12:00 UTC o `AberturaService` busca o candle diário aberto de cada moeda (abertura = 21h de Brasília, fechamento = agora), junta os alertas da madrugada e pede uma frase à IA. A mensagem vai para o Telegram e fica gravada em `publicacao`.
+6. **Resumo da semana:** domingo às 13:00 UTC o `ResumoSemanalService` junta os 7 candles diários de cada moeda (até sábado às 21h de Brasília), as velas de 4 h para o gráfico e a contagem de alertas e marcos, pede a análise à IA e manda o mesmo cartão do resumo diário. Também fica gravado em `publicacao`.
 
 ### Regra do alerta
 
@@ -161,7 +163,7 @@ flowchart LR
 +6148 ms   http post .../bot***/sendMessage Telegram (token mascarado no span)
 ```
 
-- **Métricas de negócio** (`Metricas`): coletas por resultado, preço por moeda, alertas e marcos de preço por moeda e direção, envios ao Telegram, chamadas de IA por provedor, resumo enviado, resumo pendente e abertura do dia. Além delas: latência da Binance, tempo nos consumidores, lag do Kafka e JVM.
+- **Métricas de negócio** (`Metricas`): coletas por resultado, preço por moeda, alertas e marcos de preço por moeda e direção, envios ao Telegram, chamadas de IA por provedor, resumo enviado, resumo pendente, abertura do dia e resumo da semana. Além delas: latência da Binance, tempo nos consumidores, lag do Kafka e JVM.
 - **Logs** vão para o Loki com `trace_id` e `span_id`: no Grafana, do log de um erro se abre o trace dele, e do trace se abrem os logs.
 - **Dashboard como código** (`observabilidade/grafana/dashboards`, gerado por `gerar_dashboard.py`) com mercado, fluxo, Kafka, Telegram, IA, JVM e logs.
 - **Alertas de operação** provisionados no Grafana e enviados por um bot separado: coleta parada há 5 min, Telegram falhando, IA sem resposta, resumo do dia atrasado e consumidor Kafka atrasado.
@@ -358,6 +360,7 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `ia.timeout-segundos` / `ia.max-tokens` | `30` / `2000` | limites de cada chamada à IA |
 | `resumo.cron` | `0 5 0-3 * * *` (UTC) | quando tentar o resumo do dia que fechou |
 | `resumo.gerar-na-subida` | `true` | gera o resumo de ontem na subida se faltar |
+| `semanal.cron` | `0 0,15,30 13 * * SUN` (UTC) | quando tentar o resumo da semana (domingo 10h de Brasília); só publica entre 13:00 e 14:00 UTC de domingo |
 | `abertura.cron` | `0 0,15,30 12 * * *` (UTC) | quando tentar a abertura do dia (9h de Brasília); só publica entre 12:00 e 13:00 UTC |
 | `btc.topicos.*` | `btc.precos`, `btc.variacoes`, `btc.alertas`, `btc.marcos` | nomes dos tópicos |
 | `OTEL_ATIVO` (env) | `false` | liga a exportação de traces, métricas e logs |
