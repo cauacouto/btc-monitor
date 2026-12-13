@@ -80,6 +80,11 @@ public class Metricas {
         registry.counter("btc.marcos", "simbolo", simbolo, "direcao", direcao.name()).increment();
     }
 
+    /** Tentativa de resumo da semana: enviado, sem_dados (Binance) ou falha (envio). */
+    public void semanal(String resultado) {
+        registry.counter("btc.semanais", "resultado", resultado).increment();
+    }
+
     /** Tentativa de abertura do dia: enviado, sem_dados (Binance) ou falha (envio). */
     public void abertura(String resultado) {
         registry.counter("btc.aberturas", "resultado", resultado).increment();
