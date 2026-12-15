@@ -16,7 +16,7 @@ import static com.example.bc_monitor.client.TelegramClient.escaparHtml;
 /**
  * Texto (HTML do Telegram) de um alerta. Lógica pura, sem Spring, para testar a formatação.
  * <pre>
- * 📉 BTCUSDT caiu 3,12% em 60 min
+ * 📉 BTCUSDT caiu 3,12% em 1 h
  * Máx. da janela: US$ 91.500,00 → agora: US$ 88.645,20
  * 14:32 (Brasília)
  * </pre>
@@ -34,13 +34,25 @@ public final class MensagemAlerta {
     public static String formatar(MovimentoRelevante alerta) {
         boolean subiu = alerta.direcao() == Movimento.SUBIU;
         String icone = subiu ? "📈" : "📉";
-        String verbo = subiu ? "subiu" : "caiu";
-        String referencia = subiu ? "Mín. da janela" : "Máx. da janela";
+        String variacao = percentual(alerta.variacaoPercentual().abs());
+        String titulo;
+        String referencia;
+        if (alerta.acumulado()) {
+            titulo = (subiu ? "segue subindo: " : "segue caindo: ") + variacao + " no acumulado";
+            referencia = subiu ? "Mín. antes da alta" : "Máx. antes da queda";
+        } else {
+            titulo = (subiu ? "subiu " : "caiu ") + variacao + " em " + janela(alerta.janelaMinutos());
+            referencia = subiu ? "Mín. da janela" : "Máx. da janela";
+        }
 
-        return icone + " <b>" + escaparHtml(alerta.simbolo()) + "</b> " + verbo + " "
-                + percentual(alerta.variacaoPercentual().abs()) + " em " + alerta.janelaMinutos() + " min\n"
+        return icone + " <b>" + escaparHtml(alerta.simbolo()) + "</b> " + titulo + "\n"
                 + referencia + ": " + preco(alerta.precoReferencia()) + " → agora: " + preco(alerta.precoAtual()) + "\n"
                 + "<i>" + HORA.format(alerta.detectadoEm()) + " (Brasília)</i>";
+    }
+
+    /** {@code 1 h}, {@code 4 h}; janela que não fecha em horas fica em minutos ({@code 45 min}). */
+    static String janela(int minutos) {
+        return minutos % 60 == 0 ? minutos / 60 + " h" : minutos + " min";
     }
 
     /** {@code 3,12%}: duas casas, padrão brasileiro. */

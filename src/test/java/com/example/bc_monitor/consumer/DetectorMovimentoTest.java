@@ -132,6 +132,25 @@ class DetectorMovimentoTest {
     }
 
     @Test
+    void novaPernaDentroDoCooldownSoSaiComoQuedaAcumulada() {
+        // às 12h caiu 2,8% (100 → 97,2); agora mais uma perna de 2,9% leva o acumulado a 5,6% contra 100
+        Alerta anterior = new Alerta(BTC, Movimento.CAIU, new BigDecimal("100"), new BigDecimal("97.2"),
+                new BigDecimal("-2.8"), 60, AGORA.minus(Duration.ofMinutes(50)));
+        when(repositorio.findTopBySimboloAndDirecaoOrderByDetectadoEmDesc(BTC, Movimento.CAIU)).thenReturn(Optional.of(anterior));
+
+        detector.analisar(leitura("97.2", AGORA.minusSeconds(30)));
+        detector.analisar(leitura("94.4", AGORA));
+
+        MovimentoRelevante alerta = publicado();
+        assertThat(alerta.acumulado()).isTrue();
+        assertThat(alerta.precoReferencia()).isEqualByComparingTo("100");
+        assertThat(alerta.variacaoPercentual()).isEqualByComparingTo("-5.6000");
+        ArgumentCaptor<Alerta> salvo = ArgumentCaptor.forClass(Alerta.class);
+        verify(repositorio).save(salvo.capture());
+        assertThat(salvo.getValue().isAcumulado()).isTrue();
+    }
+
+    @Test
     void aquecimentoCarregaAJanelaSemOCandleAberto() {
         when(binance.buscarKlines(eq(BTC), eq("1m"), anyInt())).thenReturn(List.of(
                 candle("100", AGORA.minus(Duration.ofMinutes(2))),

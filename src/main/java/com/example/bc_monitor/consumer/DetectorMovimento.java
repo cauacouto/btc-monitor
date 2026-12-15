@@ -132,7 +132,8 @@ public class DetectorMovimento {
                 preco.preco(),
                 avaliacao.variacaoPercentual(),
                 propriedades.janelaMinutos(),
-                preco.coletadoEm()
+                preco.coletadoEm(),
+                avaliacao.acumulado()
         ));
 
         metricas.alerta(alerta.getSimbolo(), alerta.getDirecao());
@@ -148,7 +149,8 @@ public class DetectorMovimento {
                 alerta.getPrecoAtual(),
                 alerta.getVariacaoPercentual(),
                 alerta.getJanelaMinutos(),
-                alerta.getDetectadoEm()
+                alerta.getDetectadoEm(),
+                alerta.isAcumulado()
         ));
     }
 }
