@@ -8,6 +8,7 @@ import com.example.bc_monitor.dto.BinanceKline;
 import com.example.bc_monitor.dto.MovimentoRelevante;
 import com.example.bc_monitor.dto.PrecoColetado;
 import com.example.bc_monitor.entity.Alerta;
+import com.example.bc_monitor.enums.Movimento;
 import com.example.bc_monitor.producer.AlertaProducer;
 import com.example.bc_monitor.repository.AlertaRepository;
 import com.example.bc_monitor.service.Metricas;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -153,14 +155,19 @@ public class DetectorMovimento {
                 .map(avaliacao -> new Candidata(avaliacao, regra.limiarMedio(), propriedades.janelaMediaMinutos()));
     }
 
-    /** Efeito manada: o líder alertou na mesma direção há pouco? Então a altcoin precisa andar mais. */
+    /**
+     * Efeito manada: o líder alertou na mesma direção há pouco, ou está andando nessa direção agora?
+     * Então a altcoin precisa andar mais. O "andando agora" cobre a corrida entre partições: na mesma
+     * coleta, a leitura da altcoin pode chegar antes de o alerta do líder estar gravado.
+     */
     private boolean passaManada(PrecoColetado preco, Decisao decisao, BigDecimal limiar) {
         Manada manada = propriedades.manada();
         if (manada.lider().equals(preco.simbolo())) {
             return true;
         }
-        boolean liderAlertou = alertaRepository.existsBySimboloAndDirecaoAndDetectadoEmAfter(
-                manada.lider(), decisao.direcao(), preco.coletadoEm().minus(manada.janela()));
+        boolean liderAlertou = liderEmMovimento(decisao.direcao(), preco.coletadoEm())
+                || alertaRepository.existsBySimboloAndDirecaoAndDetectadoEmAfter(
+                        manada.lider(), decisao.direcao(), preco.coletadoEm().minus(manada.janela()));
         boolean passa = RegraMovimento.passaManada(decisao.variacaoPercentual(), limiar, liderAlertou,
                 manada.multiplicador());
         if (!passa) {
@@ -168,6 +175,29 @@ public class DetectorMovimento {
                     preco.simbolo(), decisao.direcao(), decisao.variacaoPercentual(), manada.lider());
         }
         return passa;
+    }
+
+    /** O líder anda, na janela curta, pelo menos o limiar dele ÷ multiplicador da manada nessa direção? */
+    private boolean liderEmMovimento(Movimento direcao, Instant quando) {
+        Manada manada = propriedades.manada();
+        Deque<PrecoColetado> janelaLider = janelas.get(manada.lider());
+        if (janelaLider == null || janelaLider.isEmpty()) {
+            return false;
+        }
+        PrecoColetado ultimo = janelaLider.peekLast();
+        if (Duration.between(ultimo.coletadoEm(), quando).abs().compareTo(propriedades.atrasoMaximo()) > 0) {
+            return false; // líder sem leitura recente: não dá para dizer que anda junto
+        }
+        Instant inicio = ultimo.coletadoEm().minus(propriedades.janela());
+        List<BigDecimal> anteriores = janelaLider.stream()
+                .filter(leitura -> leitura != ultimo && !leitura.coletadoEm().isBefore(inicio))
+                .map(PrecoColetado::preco)
+                .toList();
+        BigDecimal limiar = propriedades.regra(manada.lider()).limiar()
+                .divide(manada.multiplicador(), 4, RoundingMode.HALF_UP);
+        return RegraMovimento.avaliar(anteriores, ultimo.preco(), limiar)
+                .filter(avaliacao -> avaliacao.direcao() == direcao)
+                .isPresent();
     }
 
     private boolean atrasada(PrecoColetado preco) {

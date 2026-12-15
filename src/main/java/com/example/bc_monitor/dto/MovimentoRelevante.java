@@ -19,5 +19,11 @@ public record MovimentoRelevante(
         BigDecimal variacaoPercentual,
         int janelaMinutos,
         Instant detectadoEm,
-        boolean acumulado
-) { }
+        Boolean acumulado
+) {
+
+    /** Boolean e não boolean: o Jackson 3 recusa primitivo ausente, e o evento antigo não tem o campo. */
+    public MovimentoRelevante {
+        acumulado = Boolean.TRUE.equals(acumulado);
+    }
+}

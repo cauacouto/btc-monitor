@@ -143,6 +143,15 @@ class RegraMovimentoTest {
         }
 
         @Test
+        void quandoJanelaEAcumuladoDobramVenceOAcumuladoComOTopoOriginal() {
+            // às 15h −2% contra 100; agora um tombo de 98,5 para 94,5 (−4,06% na janela, −5,5% desde 100)
+            Optional<Decisao> decisao = RegraMovimento.decidir(quedaDas15h("-2.0", Duration.ofHours(3)),
+                    queda("98.5", "-4.0609"), bd("94.5"), AGORA, COOLDOWN, MULTIPLICADOR);
+
+            assertThat(decisao).contains(new Decisao(Movimento.CAIU, bd("100"), bd("-5.5000"), true));
+        }
+
+        @Test
         void cooldownVencidoExatamenteEhAlertaNovo() {
             assertThat(RegraMovimento.decidir(quedaDas15h("-2.0", COOLDOWN), queda("100", "-2.0"), bd("98"),
                     AGORA, COOLDOWN, MULTIPLICADOR))

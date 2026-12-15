@@ -40,7 +40,18 @@ public record AlertaProperties(
         if (manada == null) {
             throw new IllegalArgumentException("btc.alerta.manada.* precisa ser configurado");
         }
+        if (manada.minutos() < janelaMinutos) {
+            // a altcoin barrada ainda tem o topo/fundo na janela curta: alertaria quando a manada vencesse
+            throw new IllegalArgumentException("btc.alerta.manada.minutos precisa ser pelo menos a janela curta");
+        }
         moedas = moedas == null ? Map.of() : Map.copyOf(moedas);
+        moedas.forEach((simbolo, regra) -> {
+            if (regra.cooldownMinutos() < janelaMediaMinutos) {
+                // vencido o cooldown, a janela média ainda veria o mesmo topo/fundo e repetiria o aviso
+                throw new IllegalArgumentException("btc.alerta.moedas." + simbolo
+                        + ".cooldown-minutos precisa ser pelo menos a janela média");
+            }
+        });
     }
 
     /**

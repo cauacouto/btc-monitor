@@ -90,7 +90,7 @@ flowchart LR
     S -->|"PrecoColetado"| T1[("btc.precos")]
     T1 --> A["AnalisadorVariacao"]
     A -->|"VariacaoCalculada"| T2[("btc.variacoes")]
-    T1 --> D["DetectorMovimento<br/>janela de 60 min"]
+    T1 --> D["DetectorMovimento<br/>janelas de 1 h e 4 h"]
     D -->|"grava"| PG[("PostgreSQL")]
     D -->|"MovimentoRelevante"| T3[("btc.alertas")]
     T3 --> N["NotificadorTelegram"]
@@ -132,7 +132,7 @@ queda  = (atual − máxima da janela) × 100 ÷ máxima     →  CAIU  se ≤ �
 - **Janela de 4 h:** só é olhada quando a de 1 h não deu nada. Pega a subida ou queda lenta.
 - **Cooldown por moeda e direção:** depois de um alerta, uma nova perna do mesmo tamanho não repete o aviso. Ele fica no banco, então sobrevive a um restart.
 - **Reforço e acumulado:** dentro do cooldown, a moeda só alerta de novo se a variação da janela dobrar ou se o movimento acumulado desde o topo/fundo do alerta anterior dobrar (2% → 4% → 8%). Nesse caso a mensagem diz "segue caindo: 4,00% no acumulado".
-- **Efeito manada:** até 30 min depois de um alerta do BTC, uma altcoin na mesma direção só alerta se andar 1,5× o próprio limiar (ETH 3,75% em vez de 2,5%): só avisa quem se descolou do mercado.
+- **Efeito manada:** até 60 min depois de um alerta do BTC (ou enquanto o BTC anda na mesma direção pelo menos 2/3 do limiar dele), uma altcoin só gera alerta novo se andar 1,5× o próprio limiar (ETH 3,75% em vez de 2,5%): só avisa quem se descolou do mercado.
 - **Aquecimento:** ao subir, a janela é preenchida com 240 candles de 1 minuto da Binance. A aplicação não fica cega nas primeiras horas depois de um deploy.
 - **Leitura atrasada** (mais de 2 min, como o acúmulo depois de a app ficar fora) alimenta a janela, mas nunca vira alerta. Alerta com mais de 30 min também não é enviado ao Telegram.
 
@@ -340,7 +340,7 @@ OTEL_ATIVO=true doppler run -- ./mvnw spring-boot:run            # PowerShell: $
 ```
 janela de BTCUSDT aquecida com 59 candles de 1 min
 preço coletado: PrecoColetado[simbolo=BTCUSDT, preco=91500.10000000, ...]
-movimento relevante: SOLUSDT SUBIU 2.6100% em 60 min (ref 140.25000000 → 143.91000000)
+movimento relevante: SOLUSDT SUBIU 4.2100% em 60 min (ref 140.25000000 → 146.15000000)
 alerta 8 de SOLUSDT enviado ao Telegram
 IA: resposta de groq (openai/gpt-oss-120b), 364 caracteres
 resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
@@ -357,7 +357,7 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `btc.alerta.janela-media-minutos` | `240` | janela média, olhada só quando a curta não deu nada |
 | `btc.alerta.moedas.<SÍMBOLO>.limiar` / `.limiar-medio` / `.cooldown-minutos` | BTC `2.0` / `5.0` / `240` (ver tabela acima) | limiar de cada janela e cooldown da moeda; moeda coletada sem regra impede a subida |
 | `btc.alerta.multiplicador-reforco` | `2` | dentro do cooldown, só alerta de novo se a variação (da janela ou acumulada) multiplicar por isso |
-| `btc.alerta.manada.lider` / `.minutos` / `.multiplicador` | `BTCUSDT` / `30` / `1.5` | depois de um alerta do líder, as outras moedas precisam de N vezes o limiar |
+| `btc.alerta.manada.lider` / `.minutos` / `.multiplicador` | `BTCUSDT` / `60` / `1.5` | depois de um alerta do líder, as outras moedas precisam de N vezes o limiar (minutos ≥ janela curta) |
 | `btc.alerta.atraso-maximo-segundos` | `120` | leitura mais velha que isso não gera alerta (nem marco) |
 | `btc.marco.degraus.<SÍMBOLO>` | BTC `2000`, ETH `100`, SOL `10`, BNB `50`, XRP `0.10` | intervalo entre marcos de cada moeda; sem degrau, sem marco |
 | `btc.marco.repeticao-horas` | `24` | o mesmo marco não é anunciado de novo antes disso |

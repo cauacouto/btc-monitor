@@ -47,12 +47,12 @@ class DetectorMovimentoTest {
     private static final String ETH = "ETHUSDT";
     private static final String XRP = "XRPUSDT";
 
-    // janelas de 60 e 240 min, reforço 2x, atraso máximo 120 s; manada: BTC lidera, 30 min, 1,5x
+    // janelas de 60 e 240 min, reforço 2x, atraso máximo 120 s; manada: BTC lidera, 60 min, 1,5x
     private final AlertaProperties props = new AlertaProperties(60, 240, new BigDecimal("2"), 120,
-            Map.of(BTC, new RegraMoeda(new BigDecimal("2.5"), new BigDecimal("5"), 60),
-                    ETH, new RegraMoeda(new BigDecimal("2.5"), new BigDecimal("6"), 60),
+            Map.of(BTC, new RegraMoeda(new BigDecimal("2.5"), new BigDecimal("5"), 240),
+                    ETH, new RegraMoeda(new BigDecimal("2.5"), new BigDecimal("6"), 240),
                     XRP, new RegraMoeda(new BigDecimal("4"), new BigDecimal("10"), 360)),
-            new Manada(BTC, 30, new BigDecimal("1.5")));
+            new Manada(BTC, 60, new BigDecimal("1.5")));
     private final AlertaRepository repositorio = mock(AlertaRepository.class);
     private final AlertaProducer producer = mock(AlertaProducer.class);
     private final BinanceClient binance = mock(BinanceClient.class);
@@ -187,7 +187,29 @@ class DetectorMovimentoTest {
         detector.analisar(leitura(ETH, "96.25", AGORA));                   // −3,75%
         assertThat(publicado().simbolo()).isEqualTo(ETH);
         verify(repositorio, atLeastOnce()).existsBySimboloAndDirecaoAndDetectadoEmAfter(BTC, Movimento.CAIU,
-                AGORA.minus(Duration.ofMinutes(30)));
+                AGORA.minus(Duration.ofMinutes(60)));
+    }
+
+    @Test
+    void altcoinNaManadaDoBtcQueAindaNaoGravouOAlertaTambemPrecisaDeMais() {
+        // mesma coleta, partições diferentes: o ETH chega antes de o alerta do BTC estar no banco,
+        // mas o BTC já anda −1,7% na janela (mais que 2,5% ÷ 1,5 = 1,67%): é a manada
+        detector.analisar(leitura("100", AGORA.minusSeconds(60)));
+        detector.analisar(leitura("98.3", AGORA.minusSeconds(30)));
+        detector.analisar(leitura(ETH, "100", AGORA.minusSeconds(60)));
+        detector.analisar(leitura(ETH, "97", AGORA));
+
+        verify(producer, never()).publicar(any());
+    }
+
+    @Test
+    void btcParadoNaoSeguraAAltcoin() {
+        detector.analisar(leitura("100", AGORA.minusSeconds(60)));
+        detector.analisar(leitura("99", AGORA.minusSeconds(30)));      // −1%: menos que 2,5% ÷ 1,5
+        detector.analisar(leitura(ETH, "100", AGORA.minusSeconds(60)));
+        detector.analisar(leitura(ETH, "97", AGORA));
+
+        assertThat(publicado().simbolo()).isEqualTo(ETH);
     }
 
     @Test

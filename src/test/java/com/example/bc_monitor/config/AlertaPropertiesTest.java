@@ -51,18 +51,36 @@ class AlertaPropertiesTest {
         assertThat(props.regra("XRPUSDT").limiarMedio()).isEqualByComparingTo("10.0");
         assertThat(props.regra("XRPUSDT").cooldown()).hasHours(6);
         assertThat(props.manada().lider()).isEqualTo("BTCUSDT");
-        assertThat(props.manada().janela()).hasMinutes(30);
+        assertThat(props.manada().janela()).hasMinutes(60);
         assertThat(props.manada().multiplicador()).isEqualByComparingTo("1.5");
     }
 
     @Test
     void moedaSemRegraEhErroComONome() {
         AlertaProperties props = new AlertaProperties(60, 240, new BigDecimal("2"), 120, Map.of(),
-                new AlertaProperties.Manada("BTCUSDT", 30, new BigDecimal("1.5")));
+                new AlertaProperties.Manada("BTCUSDT", 60, new BigDecimal("1.5")));
 
         assertThatThrownBy(() -> props.regra("DOGEUSDT"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("btc.alerta.moedas.DOGEUSDT");
+    }
+
+    @Test
+    void cooldownMenorQueAJanelaMediaRepetiriaOMesmoMovimento() {
+        // a janela de 4 h ainda veria o mesmo topo depois de um cooldown de 1 h
+        assertThatThrownBy(() -> new AlertaProperties(60, 240, new BigDecimal("2"), 120,
+                Map.of("BTCUSDT", new AlertaProperties.RegraMoeda(new BigDecimal("2"), new BigDecimal("5"), 60)),
+                new AlertaProperties.Manada("BTCUSDT", 60, new BigDecimal("1.5"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("BTCUSDT");
+    }
+
+    @Test
+    void manadaMaisCurtaQueAJanelaSoAtrasariaOAlerta() {
+        // a altcoin barrada ainda tem o topo na janela de 1 h: com manada de 30 min ela alertaria depois
+        assertThatThrownBy(() -> new AlertaProperties(60, 240, new BigDecimal("2"), 120, Map.of(),
+                new AlertaProperties.Manada("BTCUSDT", 30, new BigDecimal("1.5"))))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

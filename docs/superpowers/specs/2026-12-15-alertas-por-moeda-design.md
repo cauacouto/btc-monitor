@@ -24,16 +24,22 @@ Além disso:
    | SOLUSDT | 4% | 10% | 6 h |
    | XRPUSDT | 4% | 10% | 6 h |
 
-2. **Movimento acumulado dentro do cooldown.** Depois de um alerta, a moeda não repete na mesma direção até o cooldown vencer. A exceção é o movimento somado desde a referência do 1º alerta (a máxima antes da queda ou a mínima antes da alta) chegar ao dobro do último aviso. A cadeia fica 2% → 4% → 8%, sempre contra o mesmo topo ou fundo. A mensagem diz "segue caindo: 4,00% no acumulado".
+2. **Movimento acumulado dentro do cooldown** (o cooldown precisa ser ≥ a janela média, senão a janela de 4 h repetiria o mesmo topo depois do cooldown). Depois de um alerta, a moeda não repete na mesma direção até o cooldown vencer. A exceção é o movimento somado desde a referência do 1º alerta (a máxima antes da queda ou a mínima antes da alta) chegar ao dobro do último aviso. A cadeia fica 2% → 4% → 8%, sempre contra o mesmo topo ou fundo. A mensagem diz "segue caindo: 4,00% no acumulado".
    - BTC 100k → 98k às 15h: "caiu 2,00% em 1 h".
    - Às 18h a 96k: "segue caindo: 4,00% no acumulado".
    - Às 18h em 98k, depois de ter voltado a 100k: nada.
 
 3. **Janela de 4 h.** Ela só é avaliada se a de 1 h não deu nada. Pega a subida ou queda lenta que nunca bate o limiar curto. Segue a mesma cadeia de cooldown, então o mesmo movimento não avisa duas vezes.
 
-4. **Efeito manada.** Se o BTC alertou na mesma direção nos últimos 30 min, uma altcoin só gera alerta **novo** se andar 1,5× o próprio limiar, ou seja, se se descolou do mercado. O acumulado não passa por esse filtro, porque já tem uma barra maior.
+4. **Efeito manada.** Se o BTC alertou na mesma direção nos últimos **60 min**, uma altcoin só gera alerta **novo** se andar 1,5× o próprio limiar, ou seja, se se descolou do mercado. O mesmo vale se o BTC está andando agora nessa direção pelo menos o limiar dele ÷ 1,5 (2/3). O acumulado não passa por esse filtro, porque já tem uma barra maior.
+   - Os 60 min substituem os 30 min do pedido original. O alerta barrado não é gravado e a janela de 1 h guarda o topo por até 60 min, então com 30 min a altcoin só alertaria meia hora depois. A configuração exige `manada.minutos ≥ janela-minutos`.
+   - O "BTC andando agora" cobre a corrida entre partições do Kafka: na mesma coleta, a leitura do ETH pode chegar antes de o alerta do BTC estar gravado.
 
 5. **Marcos com degraus maiores:** BTC 2000, ETH 100, SOL 10, BNB 50, XRP 0,10.
+
+Decisão explícita: o acumulado só é olhado quando alguma das janelas passou do limiar da moeda (a leitura é "candidata"). Uma descida muito lenta, que nunca bate 2% em 1 h nem 5% em 4 h, não gera "segue caindo". Isso é proposital: menos mensagens.
+
+O resumo das 21h e a abertura das 9h mostram o alerta acumulado como "no acumulado", e não "em 1 h", e mandam `acumulado: true` para a IA.
 
 ## Fora do escopo
 

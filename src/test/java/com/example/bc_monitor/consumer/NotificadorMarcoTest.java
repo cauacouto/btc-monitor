@@ -37,7 +37,7 @@ class NotificadorMarcoTest {
     private final AlertaRepository alertas = mock(AlertaRepository.class);
     // janela 60 min, limiar 2%, cooldown 60 min, reforço 2x, atraso máximo 120 s
     private final AlertaProperties alertaProps = new AlertaProperties(60, 240, new BigDecimal("2"), 120,
-            Map.of(), new AlertaProperties.Manada("BTCUSDT", 30, new BigDecimal("1.5")));
+            Map.of(), new AlertaProperties.Manada("BTCUSDT", 60, new BigDecimal("1.5")));
     private final NotificadorMarco notificador = new NotificadorMarco(telegram, repositorio, alertas, alertaProps,
             Clock.fixed(AGORA, ZoneOffset.UTC), new TelegramProperties(true, "t", "c", "https://x", 30, "dev", "Cryptooiabot"));
 
