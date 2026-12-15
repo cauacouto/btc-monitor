@@ -10,7 +10,7 @@ import com.example.bc_monitor.producer.AlertaProducer;
 import com.example.bc_monitor.repository.AlertaRepository;
 import com.example.bc_monitor.service.Metricas;
 import com.example.bc_monitor.service.RegraMovimento;
-import com.example.bc_monitor.service.RegraMovimento.Avaliacao;
+import com.example.bc_monitor.service.RegraMovimento.Decisao;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -109,13 +109,14 @@ public class DetectorMovimento {
         }
 
         RegraMovimento.avaliar(precosDaJanela, preco.preco(), propriedades.limiarPercentual())
-                .filter(avaliacao -> RegraMovimento.deveAlertar(
+                .flatMap(avaliacao -> RegraMovimento.decidir(
                         alertaRepository.findTopBySimboloAndDirecaoOrderByDetectadoEmDesc(preco.simbolo(), avaliacao.direcao()),
                         avaliacao,
+                        preco.preco(),
                         preco.coletadoEm(),
                         propriedades.cooldown(),
                         propriedades.multiplicadorReforco()))
-                .ifPresent(avaliacao -> registrar(preco, avaliacao));
+                .ifPresent(decisao -> registrar(preco, decisao));
     }
 
     private boolean atrasada(PrecoColetado preco) {
@@ -123,7 +124,7 @@ public class DetectorMovimento {
         return idade.compareTo(propriedades.atrasoMaximo()) > 0;
     }
 
-    private void registrar(PrecoColetado preco, Avaliacao avaliacao) {
+    private void registrar(PrecoColetado preco, Decisao avaliacao) {
         Alerta alerta = alertaRepository.save(new Alerta(
                 preco.simbolo(),
                 avaliacao.direcao(),
