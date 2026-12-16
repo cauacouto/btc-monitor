@@ -55,8 +55,17 @@ public class Alerta {
     @Column(name = "notificado_em")
     private Instant notificadoEm;
 
+    /** true = "segue caindo/subindo": variação acumulada desde a referência de um alerta anterior. */
+    @Column(nullable = false)
+    private boolean acumulado;
+
     public Alerta(String simbolo, Movimento direcao, BigDecimal precoReferencia, BigDecimal precoAtual,
                   BigDecimal variacaoPercentual, int janelaMinutos, Instant detectadoEm) {
+        this(simbolo, direcao, precoReferencia, precoAtual, variacaoPercentual, janelaMinutos, detectadoEm, false);
+    }
+
+    public Alerta(String simbolo, Movimento direcao, BigDecimal precoReferencia, BigDecimal precoAtual,
+                  BigDecimal variacaoPercentual, int janelaMinutos, Instant detectadoEm, boolean acumulado) {
         if (direcao == Movimento.ESTAVEL) {
             throw new IllegalArgumentException("alerta só existe para SUBIU ou CAIU");
         }
@@ -67,6 +76,7 @@ public class Alerta {
         this.variacaoPercentual = variacaoPercentual;
         this.janelaMinutos = janelaMinutos;
         this.detectadoEm = detectadoEm;
+        this.acumulado = acumulado;
     }
 
     public void marcarNotificado(Instant quando) {

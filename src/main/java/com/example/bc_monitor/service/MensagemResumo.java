@@ -55,9 +55,9 @@ public final class MensagemResumo {
                 .collect(Collectors.joining(",", "[", "]"));
 
         String listaAlertas = alertas.stream().map(a -> """
-                {"moeda":"%s","direcao":"%s","variacao_pct":"%s","janela_min":%d,"hora_brasilia":"%s"}"""
+                {"moeda":"%s","direcao":"%s","variacao_pct":"%s","janela_min":%d,"acumulado":%b,"hora_brasilia":"%s"}"""
                 .formatted(ticker(a.getSimbolo()), a.getDirecao() == Movimento.SUBIU ? "alta" : "queda",
-                        percentualComSinal(a.getVariacaoPercentual()), a.getJanelaMinutos(),
+                        percentualComSinal(a.getVariacaoPercentual()), a.getJanelaMinutos(), a.isAcumulado(),
                         HORA.format(a.getDetectadoEm())))
                 .collect(Collectors.joining(",", "[", "]"));
 
@@ -97,7 +97,7 @@ public final class MensagemResumo {
                     .append(a.getDirecao() == Movimento.SUBIU ? "📈 " : "📉 ")
                     .append(escaparHtml(ticker(a.getSimbolo()))).append(' ')
                     .append(percentualComSinal(a.getVariacaoPercentual()))
-                    .append(" em ").append(a.getJanelaMinutos()).append(" min, às ")
+                    .append(quando(a)).append(", às ")
                     .append(HORA.format(a.getDetectadoEm())).append('\n'));
             if (alertas.size() > MAXIMO_ALERTAS_LISTADOS) {
                 texto.append("e mais ").append(alertas.size() - MAXIMO_ALERTAS_LISTADOS).append(" alertas\n");
@@ -180,5 +180,10 @@ public final class MensagemResumo {
 
     private static String ticker(String simbolo) {
         return simbolo.endsWith("USDT") ? simbolo.substring(0, simbolo.length() - 4) : simbolo;
+    }
+
+    /** {@code " em 1 h"} para alerta de janela; {@code " no acumulado"} para o "segue caindo/subindo". */
+    static String quando(Alerta alerta) {
+        return alerta.isAcumulado() ? " no acumulado" : " em " + MensagemAlerta.janela(alerta.getJanelaMinutos());
     }
 }

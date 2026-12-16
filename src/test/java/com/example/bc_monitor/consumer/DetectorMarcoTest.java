@@ -40,7 +40,8 @@ class DetectorMarcoTest {
 
     private final MarcoProperties marcoProps = new MarcoProperties(Map.of(BTC, new BigDecimal("1000")), 24);
     // janela 60 min, limiar 2%, cooldown 60 min, reforço 2x, atraso máximo 120 s
-    private final AlertaProperties alertaProps = new AlertaProperties(60, new BigDecimal("2.0"), 60, new BigDecimal("2"), 120);
+    private final AlertaProperties alertaProps = new AlertaProperties(60, 240, new BigDecimal("2"), 120,
+            Map.of(), new AlertaProperties.Manada("BTCUSDT", 60, new BigDecimal("1.5")));
     private final MarcoRepository marcos = mock(MarcoRepository.class);
     private final AlertaRepository alertas = mock(AlertaRepository.class);
     private final MarcoProducer producer = mock(MarcoProducer.class);

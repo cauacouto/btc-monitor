@@ -45,8 +45,8 @@
 
 A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas (BTC, ETH, SOL, BNB e XRP por padrão) e publica cada leitura no Kafka. A partir desse fluxo:
 
-- 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai mais de 2% numa janela de 60 minutos, o bot avisa no Telegram.
-- 🎯 **Marcos de preço:** avisa quando uma moeda cruza um número redondo (BTC a cada 1.000, ETH 50, SOL 5, BNB 25, XRP 0,05), sem repetir o mesmo marco em 24 h nem o que o alerta de 2% já disse.
+- 📈 📉 **Alertas em tempo real:** quando uma moeda sobe ou cai além do próprio limiar em 1 hora (BTC e BNB 2%, ETH 2,5%, SOL e XRP 4%) ou num movimento lento de 4 horas, o bot avisa no Telegram. Para não poluir o canal, a mesma moeda não repete o aviso por 4 h (SOL e XRP 6 h), a não ser que a queda ou a alta acumulada dobre ("segue caindo: 4% no acumulado"), e as altcoins que só acompanham o BTC ficam quietas.
+- 🎯 **Marcos de preço:** avisa quando uma moeda cruza um número redondo (BTC a cada 2.000, ETH 100, SOL 10, BNB 50, XRP 0,10), sem repetir o mesmo marco em 24 h nem o que o alerta já disse.
 - 🗓️ **Resumo da semana no domingo às 10h (Brasília):** o cartão das 5 moedas com a semana até sábado às 21h, melhor e pior moeda, quantos alertas e marcos saíram e uma análise curta da IA.
 - ☀️ **Abertura do dia às 9h (Brasília):** preço das moedas, variação desde as 21h, alertas da madrugada e uma frase da IA, todo dia, inclusive fim de semana.
 - 📊 **Resumo diário às 21h (Brasília):** no fechamento do candle diário da Binance chega uma imagem com os números de cada moeda e uma análise curta escrita por IA (gpt-oss).
@@ -62,7 +62,7 @@ A cada 30 segundos a aplicação consulta na Binance o preço de várias moedas 
 
 **Alerta**
 ```
-📉 BTCUSDT caiu 3,12% em 60 min
+📉 BTCUSDT caiu 3,12% em 1 h
 Máx. da janela: US$ 91.500,00 → agora: US$ 88.645,20
 07/12 14:32 (Brasília)
 ```
@@ -91,7 +91,7 @@ flowchart LR
     S -->|"PrecoColetado"| T1[("btc.precos")]
     T1 --> A["AnalisadorVariacao"]
     A -->|"VariacaoCalculada"| T2[("btc.variacoes")]
-    T1 --> D["DetectorMovimento<br/>janela de 60 min"]
+    T1 --> D["DetectorMovimento<br/>janelas de 1 h e 4 h"]
     D -->|"grava"| PG[("PostgreSQL")]
     D -->|"MovimentoRelevante"| T3[("btc.alertas")]
     T3 --> N["NotificadorTelegram"]
@@ -111,8 +111,8 @@ flowchart LR
 
 1. **Coleta:** um `@Scheduled` chama o `ColetaService`, que busca numa chamada só o ticker de todas as moedas e publica cada uma em `btc.precos`, com o símbolo como chave.
 2. **Variação:** o `AnalisadorVariacao` compara cada preço com o anterior e publica `SUBIU`, `CAIU` ou `ESTAVEL` em `btc.variacoes`.
-3. **Alerta:** o `DetectorMovimento` mantém por moeda uma janela deslizante de 60 minutos. Quando o preço atual se afasta 2% da mínima ou da máxima da janela, grava o alerta no Postgres e publica em `btc.alertas`. O `NotificadorTelegram` consome o tópico e manda a mensagem.
-   - **Marco de preço:** o `DetectorMarco` guarda o último preço de cada moeda e, quando ele cruza um múltiplo do degrau, grava em `marco` e publica em `btc.marcos` (o `NotificadorMarco` manda ao Telegram). O mesmo marco não sai de novo em 24 h, e nada sai se o alerta de 2% avisou a mesma moeda e direção na última hora.
+3. **Alerta:** o `DetectorMovimento` mantém por moeda uma janela deslizante de 4 horas. Quando o preço atual se afasta da mínima ou da máxima da última hora mais que o limiar da moeda (ou, se a hora não deu nada, das 4 horas mais que o limiar médio), grava o alerta no Postgres e publica em `btc.alertas`. O `NotificadorTelegram` consome o tópico e manda a mensagem.
+   - **Marco de preço:** o `DetectorMarco` guarda o último preço de cada moeda e, quando ele cruza um múltiplo do degrau, grava em `marco` e publica em `btc.marcos` (o `NotificadorMarco` manda ao Telegram). O mesmo marco não sai de novo em 24 h, e nada sai se o alerta avisou a mesma moeda e direção na última hora.
 4. **Resumo diário:** às 00:05 UTC o `ResumoDiarioService` busca o candle diário fechado e as 24 velas de 1 hora de cada moeda, junta os alertas do dia, desenha a imagem e pede a análise à IA. O resultado vai para o Telegram e fica gravado em `resumo_diario`.
 5. **Abertura do dia:** às 12:00 UTC o `AberturaService` busca o candle diário aberto de cada moeda (abertura = 21h de Brasília, fechamento = agora), junta os alertas da madrugada e pede uma frase à IA. A mensagem vai para o Telegram e fica gravada em `publicacao`.
 6. **Resumo da semana:** domingo às 13:00 UTC o `ResumoSemanalService` junta os 7 candles diários de cada moeda (até sábado às 21h de Brasília), as velas de 4 h para o gráfico e a contagem de alertas e marcos, pede a análise à IA e manda o mesmo cartão do resumo diário. Também fica gravado em `publicacao`.
@@ -120,14 +120,22 @@ flowchart LR
 ### Regra do alerta
 
 ```
-subida = (atual − mínima da janela) × 100 ÷ mínima     →  SUBIU se ≥ +2%
-queda  = (atual − máxima da janela) × 100 ÷ máxima     →  CAIU  se ≤ −2%
+subida = (atual − mínima da janela) × 100 ÷ mínima     →  SUBIU se ≥ +limiar
+queda  = (atual − máxima da janela) × 100 ÷ máxima     →  CAIU  se ≤ −limiar
 (se as duas passarem do limiar, vale a maior em valor absoluto)
 ```
 
-- **Cooldown por moeda e direção (60 min):** no máximo um alerta de alta e um de queda por hora para cada moeda. Ele fica no banco, então sobrevive a um restart.
-- **Reforço:** dentro do cooldown, a mesma moeda só alerta de novo se a variação dobrar (2% → 4% → 8%).
-- **Aquecimento:** ao subir, a janela é preenchida com os candles de 1 minuto da Binance. A aplicação não fica cega na primeira hora depois de um deploy.
+| moeda | limiar em 1 h | limiar em 4 h | cooldown |
+|---|---|---|---|
+| BTC, BNB | 2% | 5% | 4 h |
+| ETH | 2,5% | 6% | 4 h |
+| SOL, XRP | 4% | 10% | 6 h |
+
+- **Janela de 4 h:** só é olhada quando a de 1 h não deu nada. Pega a subida ou queda lenta.
+- **Cooldown por moeda e direção:** depois de um alerta, uma nova perna do mesmo tamanho não repete o aviso. Ele fica no banco, então sobrevive a um restart.
+- **Reforço e acumulado:** dentro do cooldown, a moeda só alerta de novo se a variação da janela dobrar ou se o movimento acumulado desde o topo/fundo do alerta anterior dobrar (2% → 4% → 8%). Nesse caso a mensagem diz "segue caindo: 4,00% no acumulado".
+- **Efeito manada:** até 60 min depois de um alerta do BTC (ou enquanto o BTC anda na mesma direção pelo menos 2/3 do limiar dele), uma altcoin só gera alerta novo se andar 1,5× o próprio limiar (ETH 3,75% em vez de 2,5%): só avisa quem se descolou do mercado.
+- **Aquecimento:** ao subir, a janela é preenchida com 240 candles de 1 minuto da Binance. A aplicação não fica cega nas primeiras horas depois de um deploy.
 - **Leitura atrasada** (mais de 2 min, como o acúmulo depois de a app ficar fora) alimenta a janela, mas nunca vira alerta. Alerta com mais de 30 min também não é enviado ao Telegram.
 
 ### Resumo diário com IA
@@ -334,7 +342,7 @@ OTEL_ATIVO=true doppler run -- ./mvnw spring-boot:run            # PowerShell: $
 ```
 janela de BTCUSDT aquecida com 59 candles de 1 min
 preço coletado: PrecoColetado[simbolo=BTCUSDT, preco=91500.10000000, ...]
-movimento relevante: SOLUSDT SUBIU 2.6100% em 60 min (ref 140.25000000 → 143.91000000)
+movimento relevante: SOLUSDT SUBIU 4.2100% em 60 min (ref 140.25000000 → 146.15000000)
 alerta 8 de SOLUSDT enviado ao Telegram
 IA: resposta de groq (openai/gpt-oss-120b), 364 caracteres
 resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
@@ -347,12 +355,13 @@ resumo de 2026-12-07 enviado (5 moedas, 3 alertas, IA: groq/openai/gpt-oss-120b)
 | `btc.coleta.simbolos` | `BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT,XRPUSDT` | pares consultados (uma chamada para todos) |
 | `btc.coleta.intervalo` | `30000` | intervalo entre coletas, em ms |
 | `btc.analise.limiar-estavel` | `0.01` | variação mínima, em %, para não ser `ESTAVEL` |
-| `btc.alerta.janela-minutos` | `60` | tamanho da janela deslizante |
-| `btc.alerta.limiar-percentual` | `2.0` | variação contra a mínima/máxima da janela que vira alerta |
-| `btc.alerta.cooldown-minutos` | `60` | tempo sem novo alerta da mesma moeda na mesma direção |
-| `btc.alerta.multiplicador-reforco` | `2` | dentro do cooldown, só alerta de novo se a variação multiplicar por isso |
+| `btc.alerta.janela-minutos` | `60` | janela curta |
+| `btc.alerta.janela-media-minutos` | `240` | janela média, olhada só quando a curta não deu nada |
+| `btc.alerta.moedas.<SÍMBOLO>.limiar` / `.limiar-medio` / `.cooldown-minutos` | BTC `2.0` / `5.0` / `240` (ver tabela acima) | limiar de cada janela e cooldown da moeda; moeda coletada sem regra impede a subida |
+| `btc.alerta.multiplicador-reforco` | `2` | dentro do cooldown, só alerta de novo se a variação (da janela ou acumulada) multiplicar por isso |
+| `btc.alerta.manada.lider` / `.minutos` / `.multiplicador` | `BTCUSDT` / `60` / `1.5` | depois de um alerta do líder, as outras moedas precisam de N vezes o limiar (minutos ≥ janela curta) |
 | `btc.alerta.atraso-maximo-segundos` | `120` | leitura mais velha que isso não gera alerta (nem marco) |
-| `btc.marco.degraus.<SÍMBOLO>` | BTC `1000`, ETH `50`, SOL `5`, BNB `25`, XRP `0.05` | intervalo entre marcos de cada moeda; sem degrau, sem marco |
+| `btc.marco.degraus.<SÍMBOLO>` | BTC `2000`, ETH `100`, SOL `10`, BNB `50`, XRP `0.10` | intervalo entre marcos de cada moeda; sem degrau, sem marco |
 | `btc.marco.repeticao-horas` | `24` | o mesmo marco não é anunciado de novo antes disso |
 | `telegram.enabled` | `true` | desliga o envio de propósito |
 | `telegram.idade-maxima-alerta-minutos` | `30` | alerta mais velho que isso não é enviado |

@@ -1,5 +1,6 @@
 package com.example.bc_monitor;
 
+import com.example.bc_monitor.entity.Alerta;
 import com.example.bc_monitor.entity.Marco;
 import com.example.bc_monitor.enums.Movimento;
 import com.example.bc_monitor.enums.TipoPublicacao;
@@ -76,5 +77,17 @@ class BcMonitorApplicationTests {
                 Instant.parse("1990-01-01T00:00:00Z"), Instant.parse("1990-01-02T00:00:00Z"))).isZero();
         assertThat(marcoRepository.countByDetectadoEmGreaterThanEqualAndDetectadoEmLessThan(
                 Instant.parse("1990-01-01T00:00:00Z"), Instant.parse("1990-01-02T00:00:00Z"))).isZero();
+    }
+
+    @Test
+    void alertaAcumuladoVoltaDoBancoComAReferenciaOriginal() {
+        Instant em1999 = Instant.parse("1999-06-01T18:00:00Z");
+        alertaRepository.save(new Alerta("ETHUSDT", Movimento.CAIU, new BigDecimal("100"), new BigDecimal("96"),
+                new BigDecimal("-4.0000"), 60, em1999, true));
+
+        Alerta lido = alertaRepository.findTopBySimboloAndDirecaoOrderByDetectadoEmDesc("ETHUSDT", Movimento.CAIU)
+                .orElseThrow();
+        assertThat(lido.isAcumulado()).isTrue();
+        assertThat(lido.getPrecoReferencia()).isEqualByComparingTo("100");
     }
 }
