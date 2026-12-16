@@ -79,16 +79,6 @@ class MensagemAberturaTest {
     }
 
     @Test
-    void alertaAcumuladoDizQueEhNoAcumulado() {
-        Alerta acumulado = new Alerta("ETHUSDT", Movimento.CAIU, new BigDecimal("100"), new BigDecimal("96"),
-                new BigDecimal("-4.0"), 60, Instant.parse("2026-12-14T06:12:00Z"), true);
-
-        assertThat(MensagemAbertura.mensagem(DIA, MOEDAS, List.of(acumulado), null))
-                .contains("• ETH caiu 4,00% no acumulado às 03:12");
-        assertThat(MensagemAbertura.dadosParaIa(DIA, MOEDAS, List.of(acumulado))).contains("\"acumulado\":true");
-    }
-
-    @Test
     void fraseDaIaViraUmaLinhaCurtaEEscapada() {
         String frase = MensagemAbertura.limparFrase("Alta <forte>\n& rápida " + "x ".repeat(300));
 

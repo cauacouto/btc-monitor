@@ -115,7 +115,7 @@ class ResumoDiarioServiceTest {
         verify(telegram).enviarFoto(any(byte[].class), legenda.capture());
         verify(telegram, never()).enviar(anyString());
         assertThat(legenda.getValue())
-                .contains("Resumo do dia 07/12/2026", "O BTC subiu 2,00% no dia.", "Alertas do dia", "📈 SOL +2,86% em 1 h, às 14:00")
+                .contains("Resumo do dia 07/12/2026", "O BTC subiu 2,00% no dia.", "Alertas do dia", "📈 SOL +2,86% em 60 min, às 14:00")
                 .contains("gerado por IA")
                 .doesNotContain("🟢");
         ResumoDiario resumo = resumoGravado();

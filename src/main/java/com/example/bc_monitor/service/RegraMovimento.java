@@ -61,63 +61,28 @@ public final class RegraMovimento {
     }
 
     /**
-     * O que vira alerta. {@code acumulado} = o movimento somado desde a referência de um alerta
-     * anterior ainda dentro do cooldown ("segue caindo: 4% no acumulado").
-     */
-    public record Decisao(Movimento direcao, BigDecimal precoReferencia, BigDecimal variacaoPercentual,
-                          boolean acumulado) {
-
-        static Decisao nova(Avaliacao avaliacao) {
-            return new Decisao(avaliacao.direcao(), avaliacao.precoReferencia(), avaliacao.variacaoPercentual(), false);
-        }
-    }
-
-    /**
      * Decide se a avaliação vira alerta, olhando o último alerta da moeda <b>na mesma direção</b>
      * (quem chama busca por moeda + direção, então SUBIU e CAIU têm cooldowns independentes):
      * <ul>
-     *   <li>nenhum alerta anterior, ou cooldown vencido → alerta novo</li>
-     *   <li>dentro do cooldown, o acumulado desde a referência do último alerta ≥ |último| × multiplicador
-     *       → alerta acumulado, com a mesma referência</li>
-     *   <li>senão, dentro do cooldown, |variação da janela| ≥ |último| × multiplicador → alerta novo
-     *       (subiu acima do topo antigo e desabou bem mais que da outra vez)</li>
-     *   <li>senão, nada: uma nova perna do mesmo tamanho dentro do cooldown não repete o aviso</li>
+     *   <li>nenhum alerta anterior, ou cooldown vencido → alerta</li>
+     *   <li>dentro do cooldown → só se |variação| ≥ |último| × multiplicador</li>
      * </ul>
-     * Como o acumulado guarda a referência original, a cadeia fica 2% → 4% → 8% contra o mesmo topo ou fundo.
-     *
-     * @param atual preço da leitura que está sendo avaliada
+     * O reforço é relativo ao último alerta (2% → 4% → 8%), então uma queda que continua
+     * gera poucos avisos em vez de um a cada leitura.
      */
-    public static Optional<Decisao> decidir(Optional<Alerta> ultimo, Avaliacao nova, BigDecimal atual, Instant agora,
-                                            Duration cooldown, BigDecimal multiplicadorReforco) {
+    public static boolean deveAlertar(Optional<Alerta> ultimo, Avaliacao nova, Instant agora,
+                                      Duration cooldown, BigDecimal multiplicadorReforco) {
         if (ultimo.isEmpty()) {
-            return Optional.of(Decisao.nova(nova));
+            return true;
         }
         Alerta anterior = ultimo.get();
         if (!agora.isBefore(anterior.getDetectadoEm().plus(cooldown))) {
-            return Optional.of(Decisao.nova(nova));
+            return true;
         }
         if (anterior.getDirecao() != nova.direcao()) {
             throw new IllegalArgumentException("o último alerta precisa ser da mesma direção da avaliação");
         }
         BigDecimal reforco = anterior.getVariacaoPercentual().abs().multiply(multiplicadorReforco);
-        // o acumulado primeiro: mantém a cadeia contra o topo/fundo original
-        BigDecimal acumulado = variacaoPercentual(anterior.getPrecoReferencia(), atual);
-        boolean mesmoSentido = nova.direcao() == Movimento.SUBIU ? acumulado.signum() > 0 : acumulado.signum() < 0;
-        if (mesmoSentido && acumulado.abs().compareTo(reforco) >= 0) {
-            return Optional.of(new Decisao(nova.direcao(), anterior.getPrecoReferencia(), acumulado, true));
-        }
-        if (nova.variacaoPercentual().abs().compareTo(reforco) >= 0) {
-            return Optional.of(Decisao.nova(nova));
-        }
-        return Optional.empty();
-    }
-
-    /**
-     * Filtro do efeito manada: se o líder (BTC) já alertou na mesma direção há pouco, a altcoin só
-     * vira alerta novo se andar {@code multiplicador} vezes o próprio limiar, isto é, se se descolou do mercado.
-     */
-    public static boolean passaManada(BigDecimal variacaoPercentual, BigDecimal limiar, boolean liderAlertou,
-                                      BigDecimal multiplicador) {
-        return !liderAlertou || variacaoPercentual.abs().compareTo(limiar.multiply(multiplicador)) >= 0;
+        return nova.variacaoPercentual().abs().compareTo(reforco) >= 0;
     }
 }

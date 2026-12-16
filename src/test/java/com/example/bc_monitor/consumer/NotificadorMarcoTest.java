@@ -16,7 +16,6 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
@@ -36,8 +35,7 @@ class NotificadorMarcoTest {
     private final MarcoRepository repositorio = mock(MarcoRepository.class);
     private final AlertaRepository alertas = mock(AlertaRepository.class);
     // janela 60 min, limiar 2%, cooldown 60 min, reforço 2x, atraso máximo 120 s
-    private final AlertaProperties alertaProps = new AlertaProperties(60, 240, new BigDecimal("2"), 120,
-            Map.of(), new AlertaProperties.Manada("BTCUSDT", 60, new BigDecimal("1.5")));
+    private final AlertaProperties alertaProps = new AlertaProperties(60, new BigDecimal("2.0"), 60, new BigDecimal("2"), 120);
     private final NotificadorMarco notificador = new NotificadorMarco(telegram, repositorio, alertas, alertaProps,
             Clock.fixed(AGORA, ZoneOffset.UTC), new TelegramProperties(true, "t", "c", "https://x", 30, "dev", "Cryptooiabot"));
 

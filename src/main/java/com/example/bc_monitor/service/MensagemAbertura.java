@@ -50,10 +50,10 @@ public final class MensagemAbertura {
                         m.variacaoPercentual().setScale(2, RoundingMode.HALF_UP).toPlainString()))
                 .collect(Collectors.joining(",", "[", "]"));
         String listaAlertas = alertas.stream().map(a -> """
-                {"moeda":"%s","direcao":"%s","variacao_pct":"%s","acumulado":%b,"hora_brasilia":"%s"}"""
+                {"moeda":"%s","direcao":"%s","variacao_pct":"%s","hora_brasilia":"%s"}"""
                 .formatted(ticker(a.getSimbolo()), a.getDirecao(),
                         a.getVariacaoPercentual().setScale(2, RoundingMode.HALF_UP).toPlainString(),
-                        a.isAcumulado(), HORA.format(a.getDetectadoEm())))
+                        HORA.format(a.getDetectadoEm())))
                 .collect(Collectors.joining(",", "[", "]"));
         return """
                 {"data":"%s","periodo":"desde as 21h de ontem até as 9h (Brasília)","moedas":%s,"alertas":%s}"""
@@ -103,7 +103,6 @@ public final class MensagemAbertura {
                 .append(escaparHtml(ticker(a.getSimbolo()))).append(' ')
                 .append(a.getDirecao() == Movimento.SUBIU ? "subiu" : "caiu").append(' ')
                 .append(MensagemResumo.percentual(a.getVariacaoPercentual().abs()))
-                .append(a.isAcumulado() ? " no acumulado" : "")
                 .append(" às ").append(HORA.format(a.getDetectadoEm())));
         if (alertas.size() > MAXIMO_ALERTAS_LISTADOS) {
             linhas.append("\n• e mais ").append(alertas.size() - MAXIMO_ALERTAS_LISTADOS);

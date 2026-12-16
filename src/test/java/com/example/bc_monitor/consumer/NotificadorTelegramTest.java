@@ -48,7 +48,7 @@ class NotificadorTelegramTest {
 
     private static MovimentoRelevante evento(Long id, Instant detectadoEm) {
         return new MovimentoRelevante(id, "BTCUSDT", Movimento.CAIU, new BigDecimal("91500"), new BigDecimal("88645.2"),
-                new BigDecimal("-3.12"), 60, detectadoEm, false);
+                new BigDecimal("-3.12"), 60, detectadoEm);
     }
 
     @Test
