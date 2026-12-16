@@ -73,6 +73,10 @@ class BcMonitorApplicationTests {
                 Instant.parse("2000-01-01T00:00:00Z"))).isFalse();
         assertThat(alertaRepository.existsBySimboloAndDirecaoAndDetectadoEmAfter("BTCUSDT", Movimento.SUBIU,
                 Instant.parse("2000-01-01T00:00:00Z"))).isFalse();
+        assertThat(alertaRepository.countByDetectadoEmGreaterThanEqualAndDetectadoEmLessThan(
+                Instant.parse("1990-01-01T00:00:00Z"), Instant.parse("1990-01-02T00:00:00Z"))).isZero();
+        assertThat(marcoRepository.countByDetectadoEmGreaterThanEqualAndDetectadoEmLessThan(
+                Instant.parse("1990-01-01T00:00:00Z"), Instant.parse("1990-01-02T00:00:00Z"))).isZero();
     }
 
     @Test

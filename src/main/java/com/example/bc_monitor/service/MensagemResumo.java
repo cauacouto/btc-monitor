@@ -79,11 +79,7 @@ public final class MensagemResumo {
 
         if (incluirNumeros) {
             for (ResumoMoeda m : moedas) {
-                texto.append(m.variacaoPercentual().signum() >= 0 ? "🟢 " : "🔴 ")
-                        .append("<b>").append(escaparHtml(m.ticker())).append("</b> ")
-                        .append(MensagemAlerta.preco(m.fechamento())).append("  ")
-                        .append(percentualComSinal(m.variacaoPercentual()))
-                        .append("  (amplitude ").append(percentual(m.amplitudePercentual())).append(")\n");
+                texto.append(linhaMoeda(m)).append('\n');
             }
             texto.append('\n');
         }
@@ -112,6 +108,15 @@ public final class MensagemResumo {
                 .append(limpa == null ? "Resumo automático" : "Resumo automático gerado por IA")
                 .append(" a partir de dados da Binance. Não é recomendação de investimento.</i>");
         return texto.toString();
+    }
+
+    /** {@code 🟢 <b>BTC</b> US$ 93.120,55  +1,77%  (amplitude 3,20%)}: a moeda numa linha, para o envio só em texto. */
+    static String linhaMoeda(ResumoMoeda m) {
+        return (m.variacaoPercentual().signum() >= 0 ? "🟢 " : "🔴 ")
+                + "<b>" + escaparHtml(m.ticker()) + "</b> "
+                + MensagemAlerta.preco(m.fechamento()) + "  "
+                + percentualComSinal(m.variacaoPercentual())
+                + "  (amplitude " + percentual(m.amplitudePercentual()) + ")";
     }
 
     public static String legendaImagem(LocalDate dia) {

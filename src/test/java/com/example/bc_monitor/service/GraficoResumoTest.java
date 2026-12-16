@@ -60,6 +60,25 @@ class GraficoResumoTest {
     }
 
     @Test
+    void cartaoDiarioNaoMuda() {
+        byte[] diario = GraficoResumo.desenhar(LocalDate.of(2026, 12, 7), exemplo(), 3);
+        byte[] explicito = GraficoResumo.desenhar("Resumo do mercado cripto",
+                "07/12/2026  ·  fechamento 21h (Brasília)  ·  Binance, cotação em USDT", exemplo(), "Alertas no dia ", 3);
+
+        assertThat(diario).isEqualTo(explicito);
+    }
+
+    @Test
+    void desenhaCartaoDaSemana() throws IOException {
+        byte[] png = GraficoResumo.desenhar("Resumo da semana",
+                "13/12 a 19/12  ·  até sábado 21h (Brasília)  ·  Binance, cotação em USDT", exemplo(), "Alertas na semana ", 12);
+
+        BufferedImage imagem = ImageIO.read(new ByteArrayInputStream(png));
+        assertThat(imagem.getWidth()).isEqualTo(GraficoResumo.LARGURA);
+        assertThat(imagem.getHeight()).isEqualTo(190 + 5 * 150 + 110);
+    }
+
+    @Test
     void moedaDesconhecidaGanhaCorEstavel() {
         assertThat(GraficoResumo.corDaMoeda("PEPE")).isEqualTo(GraficoResumo.corDaMoeda("PEPE"));
     }
